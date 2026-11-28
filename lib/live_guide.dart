@@ -26,13 +26,7 @@ class _LiveGuideState extends State<LiveGuide> {
       for (final guide in jsonRows(data['epg']))
         guide['id']: jsonRows(guide['programs']),
     };
-    final groups = <String, List<Item>>{};
-    for (final c in channels) {
-      final id =
-          (jsonMap(c['source_group'])['id'] ?? c['variant_of'] ?? c['id'])
-              .toString();
-      groups.putIfAbsent(id, () => []).add(c);
-    }
+    final groups = groupChannels(channels);
     final categories = {
       for (final c in jsonRows(data['categories'])) c['id']: c['name'],
     };
@@ -72,35 +66,33 @@ class _LiveGuideState extends State<LiveGuide> {
         ),
       ));
     }
-    final channelsByName = groups.values.toList()
-      ..sort(
-        (a, b) =>
-            (a.first['name'] as String).compareTo(b.first['name'] as String),
-      );
-    for (final group in channelsByName) {
+    for (final group in groups.values) {
+      int number(Item c) =>
+          int.tryParse(
+            RegExp(r'(\d+)$').firstMatch(channelKey(c))?.group(1) ?? '',
+          ) ??
+          1;
+      group.sort((a, b) {
+        final n = number(a).compareTo(number(b));
+        if (n != 0) return n;
+        return ((a['source_rank'] ?? 0) as num).compareTo(
+          (b['source_rank'] ?? 0) as num,
+        );
+      });
       final channel = group.first;
       final name =
-          (jsonMap(channel['source_group'])['name'] ?? channel['name'])
+          ((group.length > 1 ? channelFamily(channel) : null) ??
+                  jsonMap(channel['source_group'])['name'] ??
+                  channel['name'])
               as String;
       if (searching &&
-          !name.toLowerCase().contains(query.toLowerCase().trim())) {
+          ![
+            name,
+            ...group.map((c) => c['name'].toString()),
+          ].any((n) => normalizeLive(n).contains(normalizeLive(query)))) {
         continue;
       }
-      final rail =
-          group
-              .expand((c) => c['categories'] as List? ?? [])
-              .where((id) => id != 0)
-              .map((id) => categories[id])
-              .whereType<String>()
-              .firstOrNull ??
-          'Outros canais';
-      final programs =
-          group
-              .map((c) => guides[c['guide_id'] ?? c['id']])
-              .whereType<List<Item>>()
-              .where((p) => p.isNotEmpty)
-              .firstOrNull ??
-          [];
+      final rail = classifyChannel(group, categories);
       rails.putIfAbsent(rail, () => []).add((
         label: name,
         provider: channel['provider']?.toString(),
@@ -112,18 +104,25 @@ class _LiveGuideState extends State<LiveGuide> {
             api: widget.api,
             name: name,
             sources: group,
-            programs: programs,
+            guides: guides,
           ),
         ),
       ));
+    }
+    String orderKey(String name) => normalizeLive(
+      name,
+    ).replaceAllMapped(RegExp(r'\d+'), (m) => m[0]!.padLeft(8, '0'));
+    for (final category in liveSections) {
+      rails[category]?.sort(
+        (a, b) => orderKey(a.label).compareTo(orderKey(b.label)),
+      );
     }
     final layout = MobileLayout(context);
     final sections = [
       for (final key in {
         'Eventos ao vivo',
         'Próximos eventos',
-        'Esportes',
-        ...rails.keys,
+        ...liveSections,
       })
         if (rails.containsKey(key)) MapEntry(key, rails[key]!),
     ];
@@ -270,11 +269,12 @@ class ChannelGuide extends StatefulWidget {
     required this.api,
     required this.name,
     required this.sources,
-    required this.programs,
+    required this.guides,
   });
   final BechiApi api;
   final String name;
-  final List<Item> sources, programs;
+  final List<Item> sources;
+  final Map<dynamic, List<Item>> guides;
   @override
   State<ChannelGuide> createState() => _ChannelGuideState();
 }
@@ -305,7 +305,27 @@ class _ChannelGuideState extends State<ChannelGuide> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final upcoming = widget.programs.where((p) {
+    final feed = channelKey(widget.sources[selected]);
+    final feeds = <String, int>{};
+    final versions = <int>[];
+    for (var i = 0; i < widget.sources.length; i++) {
+      final key = channelKey(widget.sources[i]);
+      feeds.putIfAbsent(key, () => i);
+      if (key == feed) versions.add(i);
+    }
+    final programs =
+        versions
+            .map(
+              (i) =>
+                  widget.guides[widget.sources[i]['guide_id'] ??
+                      widget.sources[i]['id']] ??
+                  widget.guides[feed],
+            )
+            .whereType<List<Item>>()
+            .where((p) => p.isNotEmpty)
+            .firstOrNull ??
+        <Item>[];
+    final upcoming = programs.where((p) {
       final ends = DateTime.tryParse(p['end'] ?? p['start'] ?? '');
       return ends != null && ends.isAfter(now);
     }).toList();
@@ -320,14 +340,32 @@ class _ChannelGuideState extends State<ChannelGuide> {
               source: source,
               onExpand: expand,
             ),
-          if (widget.sources.length > 1)
+          if (feeds.length > 1)
+            ListTile(
+              title: const Text('Canal'),
+              subtitle: DropdownButton<String>(
+                isExpanded: true,
+                value: feed,
+                items: [
+                  for (final e in feeds.entries)
+                    DropdownMenuItem(
+                      value: e.key,
+                      child: Text(widget.sources[e.value]['name']),
+                    ),
+                ],
+                onChanged: (key) {
+                  if (key != null) setState(() => selected = feeds[key]!);
+                },
+              ),
+            ),
+          if (versions.length > 1)
             ListTile(
               title: const Text('Fonte'),
               subtitle: DropdownButton<int>(
                 isExpanded: true,
                 value: selected,
                 items: [
-                  for (var i = 0; i < widget.sources.length; i++)
+                  for (final i in versions)
                     DropdownMenuItem(
                       value: i,
                       child: Text(

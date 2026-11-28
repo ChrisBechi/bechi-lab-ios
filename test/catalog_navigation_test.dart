@@ -73,7 +73,7 @@ class CatalogApi extends BechiApi {
         'items': [title],
       };
     }
-    if (path == 'live/catalog') {
+    if (path == 'live/catalog?source_options=1') {
       return {
         'categories': [
           {'id': 1, 'name': 'Esportes'},

@@ -12,6 +12,7 @@ import 'player_view.dart';
 import 'source_case.dart';
 part 'title_details.dart';
 part 'live_guide.dart';
+part 'live_categories.dart';
 part 'catalog_highlights.dart';
 part 'catalog_filters.dart';
 part 'catalog_settings.dart';
@@ -590,7 +591,7 @@ class _FeedState extends State<Feed> {
     'home?rankings=1',
     'titles?kind=movie&limit=42$filterQuery',
     'titles?kind=series&limit=42$filterQuery',
-    'live/catalog',
+    'live/catalog?source_options=1',
     'me/library',
     widget.query.isEmpty
         ? 'search?compact=1&limit=42'
