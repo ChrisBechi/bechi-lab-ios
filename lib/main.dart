@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'catalog.dart';
@@ -114,6 +113,59 @@ class _NativeLoginState extends State<NativeLogin> {
     super.dispose();
   }
 
+  Widget credential(
+    String label,
+    TextEditingController controller,
+    bool secret,
+  ) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(9),
+      borderSide: const BorderSide(color: Color(0xff35404e)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Color(0xffdce5ee),
+          ),
+        ),
+        const SizedBox(height: 7),
+        TextField(
+          key: Key(secret ? 'login-password' : 'login-email'),
+          controller: controller,
+          obscureText: secret,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: secret
+              ? TextInputType.visiblePassword
+              : TextInputType.emailAddress,
+          autofillHints: [
+            secret ? AutofillHints.password : AutofillHints.username,
+          ],
+          textInputAction: secret ? TextInputAction.done : TextInputAction.next,
+          onSubmitted: secret ? (_) => login() : null,
+          style: const TextStyle(fontSize: 16),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xff0d131b),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 13,
+              vertical: 13,
+            ),
+            enabledBorder: border,
+            focusedBorder: border.copyWith(
+              borderSide: const BorderSide(color: Color(0xff7ccfff), width: 2),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
@@ -142,68 +194,28 @@ class _NativeLoginState extends State<NativeLogin> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(
-                      height: 75,
-                      child: ClipRect(
-                        child: OverflowBox(
-                          minHeight: 0,
-                          maxHeight: double.infinity,
-                          child: Image.asset(
-                            'assets/bechi-flix.webp',
-                            width: 171,
-                            semanticLabel: 'Bechi Flix',
-                          ),
-                        ),
+                    Center(
+                      child: Image.asset(
+                        'assets/bechi-flix.webp',
+                        width: 145,
+                        height: 90,
+                        fit: BoxFit.contain,
+                        semanticLabel: 'Bechi Flix',
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     Text(
-                      'Entre no Bechi Flix',
+                      'Entrar no Bechi Flix',
                       style: TextStyle(
-                        fontSize: (width * .05).clamp(23.0, 29.0),
-                        fontWeight: FontWeight.bold,
+                        fontSize: (width * .06).clamp(23.0, 29.0),
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -.7,
                       ),
                     ),
+                    const SizedBox(height: 22),
+                    credential('E-mail', email, false),
                     const SizedBox(height: 16),
-                    if (apple(context))
-                      CupertinoTextField(
-                        key: const Key('login-email'),
-                        controller: email,
-                        placeholder: 'E-mail',
-                        padding: const EdgeInsets.all(14),
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        autocorrect: false,
-                      )
-                    else
-                      TextField(
-                        key: const Key('login-email'),
-                        controller: email,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(labelText: 'E-mail'),
-                      ),
-                    const SizedBox(height: 12),
-                    if (apple(context))
-                      CupertinoTextField(
-                        key: const Key('login-password'),
-                        controller: password,
-                        placeholder: 'Senha',
-                        padding: const EdgeInsets.all(14),
-                        obscureText: true,
-                        autofillHints: const [AutofillHints.password],
-                        onSubmitted: (_) => login(),
-                      )
-                    else
-                      TextField(
-                        key: const Key('login-password'),
-                        controller: password,
-                        obscureText: true,
-                        autofillHints: const [AutofillHints.password],
-                        onSubmitted: (_) => login(),
-                        decoration: const InputDecoration(labelText: 'Senha'),
-                      ),
+                    credential('Senha', password, true),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -213,16 +225,26 @@ class _NativeLoginState extends State<NativeLogin> {
                         ),
                       ),
                     const SizedBox(height: 24),
-                    if (Theme.of(context).platform == TargetPlatform.iOS)
-                      CupertinoButton.filled(
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xffedf6ff),
+                          foregroundColor: const Color(0xff0e1a26),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
                         onPressed: busy ? null : login,
-                        child: Text(busy ? 'Entrando…' : 'Entrar'),
-                      )
-                    else
-                      FilledButton(
-                        onPressed: busy ? null : login,
-                        child: Text(busy ? 'Entrando…' : 'Entrar'),
+                        child: Text(
+                          busy ? 'Entrando…' : 'Entrar',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
+                    ),
                   ],
                 ),
               ),

@@ -266,75 +266,183 @@ class _TitleDetailsState extends State<TitleDetails> {
         }
         final eps = episodes, streams = sources;
         final layout = MobileLayout(context);
+        Future<void> browseEpisodes() async {
+          var season = seasonIndex;
+          final selected = await showModalBottomSheet<int>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            backgroundColor: MobileLayout.background,
+            builder: (sheetContext) => StatefulBuilder(
+              builder: (ctx, refresh) {
+                final entries = jsonRows(seasons[season]['episodes']);
+                return FractionallySizedBox(
+                  heightFactor: .92,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        leading: BackButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                        ),
+                        title: Text(title['name'] ?? '', maxLines: 2),
+                        subtitle: const Text('Episódios'),
+                      ),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: layout.gutter,
+                        ),
+                        child: Row(
+                          children: [
+                            for (var n = 0; n < seasons.length; n++)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 7),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    seasons[n]['name'] ??
+                                        'Temporada ${seasons[n]['season_number']}',
+                                  ),
+                                  selected: season == n,
+                                  onSelected: (_) => refresh(() => season = n),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView.builder(
+                          key: ValueKey(season),
+                          itemCount: entries.length,
+                          itemBuilder: (_, index) {
+                            final ep = entries[index];
+                            return Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: layout.gutter,
+                                vertical: 6,
+                              ),
+                              child: InkWell(
+                                onTap: () {
+                                  Navigator.pop(sheetContext, index);
+                                },
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Flexible(
+                                      flex: 38,
+                                      child: AspectRatio(
+                                        aspectRatio: 16 / 9,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            7,
+                                          ),
+                                          child: Art(ep['thumbnail_url']),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Flexible(
+                                      flex: 62,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'EP ${ep['episode_number']} · ${ep['name']}',
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          DefaultTextStyle.merge(
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              height: 1.4,
+                                            ),
+                                            child: ExpandableSynopsis(
+                                              ep['synopsis'] ??
+                                                  ep['synopsis_short'] ??
+                                                  '',
+                                              collapsedLines: 3,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          );
+          if (!mounted || selected == null) return;
+          setState(() {
+            seasonIndex = season;
+            episodeIndex = selected;
+            sourceIndex = 0;
+          });
+          if (sources.isNotEmpty) await play();
+        }
+
+        Widget menu(
+          String label,
+          IconData icon,
+          VoidCallback? onTap, {
+          bool primary = false,
+        }) => Padding(
+          padding: const EdgeInsets.only(bottom: 7),
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              minimumSize: const Size(double.infinity, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              backgroundColor: primary
+                  ? const Color(0xffedf6ff)
+                  : const Color(0xff151e28),
+              foregroundColor: primary ? const Color(0xff0e1a26) : Colors.white,
+              textStyle: TextStyle(
+                fontSize: 13,
+                fontWeight: primary ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            onPressed: onTap,
+            icon: Icon(icon, size: 18),
+            label: Text(label),
+          ),
+        );
+        void panel(String name) => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: const Color(0xff111821),
+          builder: (_) => FractionallySizedBox(
+            heightFactor: .84,
+            child: DetailPanel(
+              api: widget.api,
+              title: title,
+              panel: name,
+              streams: streams,
+              onLibraryChange: widget.onLibraryChange,
+            ),
+          ),
+        );
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 850),
-            child: ListView.builder(
-              itemCount: 1 + eps.length,
-              itemBuilder: (context, i) {
-                if (i > 0) {
-                  final ep = eps[i - 1];
-                  return Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: layout.gutter,
-                      vertical: 6,
-                    ),
-                    child: InkWell(
-                      onTap: () {
-                        setState(() {
-                          episodeIndex = i - 1;
-                          sourceIndex = 0;
-                        });
-                        if (sources.isNotEmpty) play();
-                      },
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Flexible(
-                            flex: 38,
-                            child: AspectRatio(
-                              aspectRatio: 16 / 9,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(7),
-                                child: Art(ep['thumbnail_url']),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          Flexible(
-                            flex: 62,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'EP ${ep['episode_number']} · ${ep['name']}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                DefaultTextStyle.merge(
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    height: 1.4,
-                                  ),
-                                  child: ExpandableSynopsis(
-                                    ep['synopsis'] ??
-                                        ep['synopsis_short'] ??
-                                        '',
-                                    collapsedLines: 3,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-                return Stack(
+            child: ListView(
+              children: [
+                Stack(
                   children: [
                     SizedBox(
                       width: double.infinity,
@@ -398,18 +506,8 @@ class _TitleDetailsState extends State<TitleDetails> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                          Row(
                             children: [
-                              actionButton(
-                                context,
-                                eps.isEmpty
-                                    ? 'Assistir'
-                                    : 'Assistir T${seasons[seasonIndex]['season_number']} EP${eps[episodeIndex]['episode_number']}',
-                                streams.isEmpty ? null : play,
-                              ),
                               IconButton(
                                 tooltip: favorite == true
                                     ? 'Remover da minha lista'
@@ -417,51 +515,32 @@ class _TitleDetailsState extends State<TitleDetails> {
                                 onPressed: saving ? null : toggleFavorite,
                                 icon: Icon(
                                   favorite == true
-                                      ? Icons.bookmark
-                                      : Icons.bookmark_border,
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  size: 20,
                                 ),
                               ),
-                            ],
-                          ),
-                          if (notice != null) Text(notice!),
-                          Wrap(
-                            spacing: 8,
-                            children: [
                               for (final entry in {
                                 1: 'Gostei',
                                 2: 'Amei',
                               }.entries)
-                                FilterChip(
-                                  label: Text(entry.value),
-                                  selected: reaction == entry.key,
-                                  onSelected: ratingBusy
+                                IconButton(
+                                  tooltip: entry.value,
+                                  isSelected: reaction == entry.key,
+                                  onPressed: ratingBusy
                                       ? null
-                                      : (_) => rate(entry.key),
-                                ),
-                            ],
-                          ),
-                          Wrap(
-                            children: [
-                              for (final name in [
-                                'Títulos semelhantes',
-                                'Idioma e legendas',
-                                'Créditos e mais informações',
-                              ])
-                                TextButton(
-                                  onPressed: () => showPage(
-                                    context,
-                                    DetailPanel(
-                                      api: widget.api,
-                                      title: title,
-                                      panel: name,
-                                      streams: streams,
-                                      onLibraryChange: widget.onLibraryChange,
-                                    ),
+                                      : () => rate(entry.key),
+                                  icon: _RatingIcon(
+                                    doubleThumb: entry.key == 2,
                                   ),
-                                  child: Text(name),
+                                  selectedIcon: _RatingIcon(
+                                    doubleThumb: entry.key == 2,
+                                    selected: true,
+                                  ),
                                 ),
                             ],
                           ),
+                          if (notice != null) Text(notice!),
                           if (streams.isEmpty)
                             const Text('Nenhuma fonte disponível.'),
                           if (streams.length > 1)
@@ -484,41 +563,84 @@ class _TitleDetailsState extends State<TitleDetails> {
                                 (v) => sourceIndex = v,
                               ),
                             ),
+                          menu(
+                            eps.isEmpty
+                                ? 'Assistir'
+                                : 'Assistir T${seasons[seasonIndex]['season_number']} EP${eps[episodeIndex]['episode_number']}',
+                            Icons.play_arrow,
+                            streams.isEmpty ? null : play,
+                            primary: true,
+                          ),
                           if (seasons.isNotEmpty)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                seasons[seasonIndex]['name'] ?? 'Temporada',
-                              ),
-                              trailing: const Icon(Icons.expand_more),
-                              onTap: () => choose(
-                                'Temporada',
-                                seasons
-                                    .map(
-                                      (s) =>
-                                          (s['name'] ??
-                                                  'Temporada ${s['season_number']}')
-                                              .toString(),
-                                    )
-                                    .toList(),
-                                seasonIndex,
-                                (v) {
-                                  seasonIndex = v;
-                                  episodeIndex = 0;
-                                  sourceIndex = 0;
-                                },
-                              ),
+                            menu(
+                              'Mais episódios',
+                              Icons.video_library_outlined,
+                              browseEpisodes,
                             ),
+                          menu(
+                            'Títulos semelhantes',
+                            Icons.grid_view,
+                            () => panel('Títulos semelhantes'),
+                          ),
+                          menu(
+                            'Idioma e legendas',
+                            Icons.subtitles_outlined,
+                            () => panel('Idioma e legendas'),
+                          ),
+                          menu(
+                            favorite == true
+                                ? 'Remover da Minha lista'
+                                : 'Adicionar à Minha lista',
+                            favorite == true ? Icons.check : Icons.add,
+                            saving ? null : toggleFavorite,
+                          ),
+                          menu(
+                            'Créditos e mais informações',
+                            Icons.info_outline,
+                            () => panel('Créditos e mais informações'),
+                          ),
                         ],
                       ),
                     ),
                   ],
-                );
-              },
+                ),
+              ],
             ),
           ),
         );
       },
     ),
   );
+}
+
+class _RatingIcon extends StatelessWidget {
+  const _RatingIcon({required this.doubleThumb, this.selected = false});
+  final bool doubleThumb, selected;
+  @override
+  Widget build(BuildContext context) {
+    final icon = selected ? Icons.thumb_up : Icons.thumb_up_outlined;
+    final color = selected ? Colors.lightBlueAccent : null;
+    if (!doubleThumb) return Icon(icon, size: 20, color: color);
+    return SizedBox(
+      width: 24,
+      height: 22,
+      child: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Icon(icon, size: 16, color: color),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(color: MobileLayout.background),
+              child: Icon(icon, size: 16, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

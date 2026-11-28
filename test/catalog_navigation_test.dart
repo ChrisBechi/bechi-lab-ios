@@ -155,6 +155,14 @@ void main() {
       await tester.tap(find.text('Uma série'));
       await tester.pumpAndSettle();
       expect(find.text('Assistir T1 EP1'), findsOneWidget);
+      expect(find.textContaining('Piloto'), findsNothing);
+      await tester.ensureVisible(find.text('Mais episódios'));
+      await tester.tap(find.text('Mais episódios'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Piloto'), findsOneWidget);
+      await tester.tap(find.byType(BackButton).last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Minha lista'));
       await tester.tap(find.byTooltip('Minha lista'));
       await tester.pumpAndSettle();
       expect(api.saved, isTrue);
