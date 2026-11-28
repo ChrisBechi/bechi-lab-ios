@@ -493,9 +493,28 @@ class _TitleDetailsState extends State<TitleDetails> {
                               ...jsonRows(
                                 title['genres'],
                               ).map((g) => g['name']),
+                              if (seasons.isNotEmpty)
+                                '${seasons.length} ${seasons.length == 1 ? 'temporada' : 'temporadas'}',
                             ].whereType<Object>().join(' · '),
                             style: const TextStyle(fontSize: 12),
                           ),
+                          if (title['drive_source'] == true ||
+                              title['online_source'] == true)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6, bottom: 6),
+                              child: Wrap(
+                                spacing: 6,
+                                children: [
+                                  if (title['drive_source'] == true)
+                                    const _CoverBadge(
+                                      'Drive',
+                                      Icons.cloud_outlined,
+                                    ),
+                                  if (title['online_source'] == true)
+                                    const _CoverBadge('Online', Icons.wifi),
+                                ],
+                              ),
+                            ),
                           const SizedBox(height: 8),
                           DefaultTextStyle.merge(
                             style: const TextStyle(fontSize: 14, height: 1.45),
@@ -510,8 +529,8 @@ class _TitleDetailsState extends State<TitleDetails> {
                             children: [
                               IconButton(
                                 tooltip: favorite == true
-                                    ? 'Remover da minha lista'
-                                    : 'Minha lista',
+                                    ? 'Remover da Minha lista'
+                                    : 'Adicionar à Minha lista',
                                 onPressed: saving ? null : toggleFavorite,
                                 icon: Icon(
                                   favorite == true
@@ -566,7 +585,7 @@ class _TitleDetailsState extends State<TitleDetails> {
                           menu(
                             eps.isEmpty
                                 ? 'Assistir'
-                                : 'Assistir T${seasons[seasonIndex]['season_number']} EP${eps[episodeIndex]['episode_number']}',
+                                : 'T${seasons[seasonIndex]['season_number']} EP ${eps[episodeIndex]['episode_number']}${eps[episodeIndex]['name'] == null ? '' : ' - ${eps[episodeIndex]['name']}'}',
                             Icons.play_arrow,
                             streams.isEmpty ? null : play,
                             primary: true,

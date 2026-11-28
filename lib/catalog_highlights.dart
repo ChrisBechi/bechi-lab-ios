@@ -83,6 +83,13 @@ class _CatalogHighlightsState extends State<CatalogHighlights> {
     if (widget.titles.isEmpty) return const SizedBox.shrink();
     final t = widget.titles[index.clamp(0, widget.titles.length - 1)];
     final layout = MobileLayout(context);
+    String runtime(num seconds) {
+      final minutes = (seconds / 60).round();
+      return minutes < 60
+          ? '${minutes}min'
+          : '${minutes ~/ 60}h ${minutes % 60}min';
+    }
+
     final kind = t['kind'] == 'series' ? 'SÉRIE' : 'FILME';
     Widget button(
       String label,
@@ -161,13 +168,21 @@ class _CatalogHighlightsState extends State<CatalogHighlights> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'BECHI FLIX   $kind',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    letterSpacing: 1.3,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xff63cfff),
+                Text.rich(
+                  TextSpan(
+                    style: const TextStyle(
+                      fontSize: 10,
+                      letterSpacing: 1.3,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xff63cfff),
+                    ),
+                    children: [
+                      const TextSpan(text: 'BECHI FLIX   '),
+                      TextSpan(
+                        text: kind,
+                        style: const TextStyle(color: Color(0xffdce5ed)),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -181,7 +196,7 @@ class _CatalogHighlightsState extends State<CatalogHighlights> {
                     t['release_year'],
                     t['content_rating'],
                     if (t['runtime_seconds'] is num)
-                      '${(t['runtime_seconds'] / 60).round()} min',
+                      runtime(t['runtime_seconds']),
                     ...jsonRows(t['genres']).map((g) => g['name']),
                   ].whereType<Object>().join('  ·  '),
                   style: const TextStyle(fontSize: 11),

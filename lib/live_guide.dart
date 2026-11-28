@@ -1,6 +1,6 @@
 part of 'catalog.dart';
 
-class LiveGuide extends StatelessWidget {
+class LiveGuide extends StatefulWidget {
   const LiveGuide({
     super.key,
     required this.data,
@@ -11,7 +11,15 @@ class LiveGuide extends StatelessWidget {
   final Item data;
   final BechiApi api;
   @override
+  State<LiveGuide> createState() => _LiveGuideState();
+}
+
+class _LiveGuideState extends State<LiveGuide> {
+  bool searching = false;
+  String query = '';
+  @override
   Widget build(BuildContext context) {
+    final data = widget.data;
     final channels = jsonRows(data['channels']),
         events = jsonRows(data['events']);
     final guides = {
@@ -29,9 +37,15 @@ class LiveGuide extends StatelessWidget {
       for (final c in jsonRows(data['categories'])) c['id']: c['name'],
     };
     final rails =
-        <String, List<({String label, String art, VoidCallback open})>>{};
+        <
+          String,
+          List<
+            ({String label, String art, String? provider, VoidCallback open})
+          >
+        >{};
     final now = DateTime.now();
     for (final event in events) {
+      if (searching) continue;
       final start = DateTime.tryParse(event['time_start'] ?? '');
       final end = DateTime.tryParse(event['time_end'] ?? '');
       if (end != null && !end.isAfter(now)) continue;
@@ -40,11 +54,12 @@ class LiveGuide extends StatelessWidget {
           : 'Eventos ao vivo';
       rails.putIfAbsent(rail, () => []).add((
         label: event['title'],
+        provider: null,
         art: '/api/v1/live/art/event/${event['id']}?v=4',
         open: () => showPage(
           context,
           NativePlayerPage(
-            api: api,
+            api: widget.api,
             source: SourceCase(
               'event',
               'Ao vivo',
@@ -67,6 +82,10 @@ class LiveGuide extends StatelessWidget {
       final name =
           (jsonMap(channel['source_group'])['name'] ?? channel['name'])
               as String;
+      if (searching &&
+          !name.toLowerCase().contains(query.toLowerCase().trim())) {
+        continue;
+      }
       final rail =
           group
               .expand((c) => c['categories'] as List? ?? [])
@@ -84,12 +103,13 @@ class LiveGuide extends StatelessWidget {
           [];
       rails.putIfAbsent(rail, () => []).add((
         label: name,
+        provider: channel['provider']?.toString(),
         art:
             '/api/v1/live/art/channel/${channel['artwork_id'] ?? channel['id']}?v=${channel['provider'] != null && channel['artwork_id'] == null ? 6 : 5}',
         open: () => showPage(
           context,
           ChannelGuide(
-            api: api,
+            api: widget.api,
             name: name,
             sources: group,
             programs: programs,
@@ -98,17 +118,69 @@ class LiveGuide extends StatelessWidget {
       ));
     }
     final layout = MobileLayout(context);
-    final sections = rails.entries.toList();
+    final sections = [
+      for (final key in {
+        'Eventos ao vivo',
+        'Próximos eventos',
+        'Esportes',
+        ...rails.keys,
+      })
+        if (rails.containsKey(key)) MapEntry(key, rails[key]!),
+    ];
     return ListView.builder(
-      padding: EdgeInsets.only(top: 16, bottom: 20 + bottomInset),
+      padding: EdgeInsets.only(top: 16, bottom: 20 + widget.bottomInset),
       itemCount: sections.length + 1,
       itemBuilder: (context, i) {
         if (i == 0) {
           return Padding(
             padding: EdgeInsets.symmetric(horizontal: layout.gutter),
-            child: const Text(
-              'Ao vivo',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.sensors,
+                      color: Colors.lightBlue,
+                      size: 26,
+                    ),
+                    const SizedBox(width: 9),
+                    const Expanded(
+                      child: Text(
+                        'Ao vivo',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() {
+                        searching = !searching;
+                        query = '';
+                      }),
+                      icon: Icon(
+                        searching ? Icons.close : Icons.search,
+                        size: 17,
+                      ),
+                      label: Text(searching ? 'Fechar' : 'Buscar canal'),
+                    ),
+                  ],
+                ),
+                if (searching)
+                  TextField(
+                    autofocus: true,
+                    onChanged: (v) => setState(() => query = v),
+                    decoration: const InputDecoration(
+                      hintText: 'Nome do canal',
+                    ),
+                  ),
+                if (searching && sections.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text('Nenhum canal encontrado.'),
+                  ),
+              ],
             ),
           );
         }
@@ -151,7 +223,24 @@ class LiveGuide extends StatelessWidget {
                             aspectRatio: 16 / 9,
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(7),
-                              child: Art(card.art),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Art(card.art),
+                                  if (card.provider == 'rede_canais' ||
+                                      card.provider == 'superflix')
+                                    Positioned(
+                                      right: 4,
+                                      top: 6,
+                                      child: _CoverBadge(
+                                        card.provider == 'rede_canais'
+                                            ? 'Rede Canais'
+                                            : 'SuperFlix',
+                                        Icons.hub_outlined,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 6),

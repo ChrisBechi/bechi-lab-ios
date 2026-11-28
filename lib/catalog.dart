@@ -20,12 +20,31 @@ part 'catalog_detail_panel.dart';
 typedef Item = Map<String, dynamic>;
 bool apple(BuildContext context) =>
     Theme.of(context).platform == TargetPlatform.iOS;
-Future<T?> showPage<T>(BuildContext context, Widget page) => Navigator.push<T>(
-  context,
-  apple(context)
-      ? CupertinoPageRoute<T>(builder: (_) => page)
-      : MaterialPageRoute<T>(builder: (_) => page),
-);
+
+class _CatalogChrome extends InheritedWidget {
+  const _CatalogChrome({
+    required this.toolbar,
+    required this.tabs,
+    required super.child,
+  });
+  final Widget Function(BuildContext) toolbar;
+  final Widget Function() tabs;
+  @override
+  bool updateShouldNotify(_CatalogChrome oldWidget) => true;
+}
+
+Future<T?> showPage<T>(BuildContext context, Widget page) {
+  final shell = context.getInheritedWidgetOfExactType<_CatalogChrome>();
+  Widget build(BuildContext ctx) => shell == null || page is NativePlayerPage
+      ? page
+      : _CatalogChrome(toolbar: shell.toolbar, tabs: shell.tabs, child: page);
+  return Navigator.push<T>(
+    context,
+    apple(context)
+        ? CupertinoPageRoute<T>(builder: build)
+        : MaterialPageRoute<T>(builder: build),
+  );
+}
 
 class AdaptivePage extends StatelessWidget {
   const AdaptivePage({
@@ -35,46 +54,87 @@ class AdaptivePage extends StatelessWidget {
     this.action,
     this.bottom,
     this.overlayBottom = false,
+    this.onBack,
   });
   final Widget title, body;
   final Widget? action, bottom;
   final bool overlayBottom;
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) {
-    if (apple(context)) {
-      return CupertinoPageScaffold(
-        backgroundColor: MobileLayout.background,
-        navigationBar: CupertinoNavigationBar(
-          backgroundColor: MobileLayout.background,
-          middle: title,
-          trailing: action,
-        ),
-        child: SafeArea(
-          bottom: bottom == null,
-          child: Material(
-            color: Colors.transparent,
-            child: overlayBottom
-                ? Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      body,
-                      Positioned(left: 0, right: 0, bottom: 0, child: bottom!),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      Expanded(child: body),
-                      ?bottom,
-                    ],
-                  ),
-          ),
-        ),
-      );
-    }
+    final shell = context.dependOnInheritedWidgetOfExactType<_CatalogChrome>();
+    final footer = bottom ?? shell?.tabs();
+    final tools = action ?? shell?.toolbar(context);
+    final canBack = Navigator.canPop(context) || onBack != null;
     return Scaffold(
-      appBar: AppBar(centerTitle: true, title: title, actions: [?action]),
-      body: SafeArea(top: false, child: body),
-      bottomNavigationBar: bottom,
+      backgroundColor: MobileLayout.background,
+      body: SafeArea(
+        bottom: footer == null,
+        child: Column(
+          children: [
+            Container(
+              key: const ValueKey('catalog-header'),
+              height: 50,
+              padding: EdgeInsets.symmetric(
+                horizontal: MobileLayout(context).gutter,
+              ),
+              decoration: const BoxDecoration(
+                color: MobileLayout.background,
+                border: Border(bottom: BorderSide(color: Color(0x0bffffff))),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Center(
+                    child: title is MobileBrand
+                        ? title
+                        : Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: tools == null ? 44 : 84,
+                            ),
+                            child: DefaultTextStyle.merge(
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              child: title,
+                            ),
+                          ),
+                  ),
+                  if (canBack)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: BackButton(
+                          onPressed:
+                              onBack ?? () => Navigator.maybePop(context),
+                          style: IconButton.styleFrom(iconSize: 20),
+                        ),
+                      ),
+                    ),
+                  if (tools != null)
+                    Align(alignment: Alignment.centerRight, child: tools),
+                ],
+              ),
+            ),
+            Expanded(
+              child: overlayBottom && footer != null
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        body,
+                        Positioned(left: 0, right: 0, bottom: 0, child: footer),
+                      ],
+                    )
+                  : body,
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: overlayBottom ? null : footer,
     );
   }
 }
@@ -193,17 +253,22 @@ class _CatalogHomeState extends State<CatalogHome> {
             : const SizedBox.shrink(),
       ),
     );
-    final bottom = glass
+    void switchTab(int index) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      select(index);
+    }
+
+    Widget tabs() => glass
         ? SizedBox(
             height: inset,
             child: IosCatalogTabs(
               index: tab,
               labels: names,
-              onSelected: select,
+              onSelected: switchTab,
             ),
           )
         : apple(context)
-        ? CupertinoTabBar(items: items, currentIndex: tab, onTap: select)
+        ? CupertinoTabBar(items: items, currentIndex: tab, onTap: switchTab)
         : NavigationBar(
             height: 58,
             backgroundColor: const Color(0xff101720),
@@ -218,59 +283,82 @@ class _CatalogHomeState extends State<CatalogHome> {
               ),
             ),
             selectedIndex: tab,
-            onDestinationSelected: select,
+            onDestinationSelected: switchTab,
             destinations: [
               for (final item in items)
                 NavigationDestination(icon: item.icon, label: item.label!),
             ],
           );
-    return AdaptivePage(
-      title: const MobileBrand(),
-      action: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'Buscar',
-            icon: const Icon(Icons.search, size: 19),
-            onPressed: () => showPage(
-              context,
-              SearchPage(api: widget.api, onChange: refreshPersonal),
-            ),
+    Widget toolbar(BuildContext ctx) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: 'Buscar',
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(44),
+            minimumSize: const Size.square(44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            disabledForegroundColor: const Color(0xffa4e2ff),
+            disabledBackgroundColor: const Color(0xff17374d),
           ),
-          IconButton(
-            tooltip: 'Configurações',
-            icon: Icon(
-              apple(context) ? CupertinoIcons.gear : Icons.settings_outlined,
-              size: 19,
-            ),
-            onPressed: () => showPage(
-              context,
-              CatalogSettings(api: widget.api, onLogout: widget.onLogout),
-            ),
-          ),
-        ],
-      ),
-      bottom: wide && !apple(context) ? null : bottom,
-      overlayBottom: glass,
-      body: wide && !apple(context)
-          ? Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: tab,
-                  onDestinationSelected: select,
-                  labelType: NavigationRailLabelType.all,
-                  destinations: [
-                    for (final item in items)
-                      NavigationRailDestination(
-                        icon: item.icon,
-                        label: Text(item.label!),
-                      ),
-                  ],
+          icon: const Icon(Icons.search, size: 19),
+          onPressed: ctx.findAncestorWidgetOfExactType<SearchPage>() != null
+              ? null
+              : () => showPage(
+                  ctx,
+                  SearchPage(api: widget.api, onChange: refreshPersonal),
                 ),
-                Expanded(child: content),
-              ],
-            )
-          : content,
+        ),
+        IconButton(
+          tooltip: 'Configurações',
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(44),
+            minimumSize: const Size.square(44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(
+            apple(context) ? CupertinoIcons.gear : Icons.settings_outlined,
+            size: 19,
+          ),
+          onPressed:
+              ctx.findAncestorWidgetOfExactType<CatalogSettings>() != null
+              ? null
+              : () => showPage(
+                  ctx,
+                  CatalogSettings(api: widget.api, onLogout: widget.onLogout),
+                ),
+        ),
+      ],
+    );
+    return _CatalogChrome(
+      toolbar: toolbar,
+      tabs: tabs,
+      child: AdaptivePage(
+        title: const MobileBrand(),
+        action: Builder(builder: toolbar),
+        onBack: tab == 0 ? null : () => select(0),
+        bottom: wide && !apple(context) ? null : tabs(),
+        overlayBottom: glass,
+        body: wide && !apple(context)
+            ? Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: tab,
+                    onDestinationSelected: select,
+                    labelType: NavigationRailLabelType.all,
+                    destinations: [
+                      for (final item in items)
+                        NavigationRailDestination(
+                          icon: item.icon,
+                          label: Text(item.label!),
+                        ),
+                    ],
+                  ),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
     );
   }
 }
@@ -368,36 +456,47 @@ class _SearchPageState extends State<SearchPage> {
                 const SizedBox(height: 10),
                 SizedBox(
                   height: 44,
-                  child: apple(context)
-                      ? CupertinoSearchTextField(
-                          controller: controller,
-                          placeholder: 'Filmes, séries e mais',
-                          onChanged: change,
-                        )
-                      : TextField(
-                          controller: controller,
-                          onChanged: change,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            filled: true,
-                            prefixIcon: const Icon(Icons.search, size: 18),
-                            hintText: 'Filmes, séries e mais',
-                            suffixIcon: query.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: 'Limpar busca',
-                                    icon: const Icon(Icons.close, size: 18),
-                                    onPressed: () => selectTerm(''),
-                                  ),
-                          ),
-                        ),
+                  child: TextField(
+                    controller: controller,
+                    onChanged: change,
+                    textInputAction: TextInputAction.search,
+                    style: const TextStyle(fontSize: 16),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xff181f29),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 11,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        borderSide: const BorderSide(color: Color(0xff35404e)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        borderSide: const BorderSide(color: Color(0xff7ccfff)),
+                      ),
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      hintText: 'Filmes, séries e mais',
+                      suffixIcon: query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Limpar busca',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => selectTerm(''),
+                            ),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
           if (query.isEmpty)
-            Flexible(
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .22,
+              ),
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: gutter),
                 child: FutureBuilder(
@@ -422,6 +521,9 @@ class _SearchPageState extends State<SearchPage> {
                           children: [
                             for (final term in terms)
                               ActionChip(
+                                backgroundColor: const Color(0xff1a2531),
+                                side: BorderSide.none,
+                                shape: const StadiumBorder(),
                                 label: Text(
                                   term,
                                   style: const TextStyle(fontSize: 12),
@@ -436,17 +538,16 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               ),
             ),
-          if (query.isNotEmpty)
-            Expanded(
-              child: Feed(
-                key: ValueKey(query),
-                api: widget.api,
-                index: 5,
-                query: query,
-                onChange: widget.onChange,
-                onTitleSelected: remember,
-              ),
+          Expanded(
+            child: Feed(
+              key: ValueKey(query),
+              api: widget.api,
+              index: 5,
+              query: query,
+              onChange: widget.onChange,
+              onTitleSelected: remember,
             ),
+          ),
         ],
       ),
     );
@@ -491,7 +592,9 @@ class _FeedState extends State<Feed> {
     'titles?kind=series&limit=42$filterQuery',
     'live/catalog',
     'me/library',
-    'search?q=${Uri.encodeQueryComponent(widget.query)}&limit=42',
+    widget.query.isEmpty
+        ? 'search?compact=1&limit=42'
+        : 'search?q=${Uri.encodeQueryComponent(widget.query)}&compact=1&limit=42',
   ][widget.index];
   @override
   void initState() {
@@ -585,6 +688,36 @@ class _FeedState extends State<Feed> {
     if (mounted && changed) widget.onChange();
   }
 
+  Widget rankedPoster(Item item, double width) {
+    final rank = jsonMap(item['ranking'])['position'].toString();
+    final height = width * 1.5;
+    final leading = height * (rank.length > 1 ? 0.53 : 0.235);
+    return SizedBox(
+      width: width + leading,
+      child: Stack(
+        children: [
+          Align(
+            alignment: Alignment.topLeft,
+            child: Text(
+              rank,
+              semanticsLabel: '$rankº lugar',
+              style: TextStyle(
+                height: 1,
+                fontSize: height * (rank.length > 1 ? 0.415 : 0.45),
+                fontWeight: FontWeight.w900,
+                foreground: Paint()
+                  ..color = const Color(0xffbac1cd)
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 1,
+              ),
+            ),
+          ),
+          Positioned.fill(left: leading, child: poster(item)),
+        ],
+      ),
+    );
+  }
+
   Widget poster(Item t, {bool resume = false, bool grid = false}) => Semantics(
     button: true,
     label: t['name'],
@@ -626,7 +759,7 @@ class _FeedState extends State<Feed> {
                       ),
                     if (jsonMap(t['ranking'])['available'] == false)
                       const Positioned(
-                        bottom: 4,
+                        top: 8,
                         left: 4,
                         right: 4,
                         child: ColoredBox(
@@ -650,50 +783,27 @@ class _FeedState extends State<Feed> {
                               .toDouble(),
                         ),
                       ),
-                    if (jsonMap(t['ranking'])['position'] case final num rank)
-                      Positioned(
-                        left: 6,
-                        top: 8,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.black87,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              '#$rank',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
             ),
           ),
-          SizedBox(height: grid ? 8 : 6),
-          SizedBox(
-            height:
-                MediaQuery.textScalerOf(context).scale(grid ? 12 : 11) *
-                (grid ? 1.3 : 1.28) *
-                2,
-            child: Text(
-              t['name'] ?? '',
-              style: grid
-                  ? MobileLayout.cardLabel.copyWith(fontSize: 12, height: 1.3)
-                  : MobileLayout.cardLabel,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+          if (widget.index != 5) SizedBox(height: grid ? 8 : 6),
+          if (widget.index != 5)
+            SizedBox(
+              height:
+                  MediaQuery.textScalerOf(context).scale(grid ? 12 : 11) *
+                  (grid ? 1.3 : 1.28) *
+                  2,
+              child: Text(
+                t['name'] ?? '',
+                style: grid
+                    ? MobileLayout.cardLabel.copyWith(fontSize: 12, height: 1.3)
+                    : MobileLayout.cardLabel,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
           if (resume && t['episode_number'] != null)
             Text(
               'T${t['season_number']} · EP ${t['episode_number']}',
@@ -770,15 +880,38 @@ class _FeedState extends State<Feed> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: EdgeInsets.fromLTRB(spacing, 20, spacing, 8),
-                  child: Text(
-                    rail['name'],
-                    style: TextStyle(
-                      fontSize: layout.railTitle,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -.02 * layout.railTitle,
-                    ),
+                  padding: EdgeInsets.fromLTRB(
+                    spacing,
+                    i == 1 && !library ? 4 : 20,
+                    spacing,
+                    10,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          rail['name'],
+                          style: TextStyle(
+                            fontSize: layout.railTitle,
+                            height: 1.2,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.02 * layout.railTitle,
+                          ),
+                        ),
+                      ),
+                      if (rail['rankingSource'] case final String source)
+                        Flexible(
+                          child: Text(
+                            source,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Color(0xffb6bfcb),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 SizedBox(
@@ -805,6 +938,8 @@ class _FeedState extends State<Feed> {
                               paging ? null : more,
                             ),
                           )
+                        : jsonMap(rows[i]['ranking'])['position'] is num
+                        ? rankedPoster(rows[i], layout.coverWidth)
                         : SizedBox(
                             width: rail['id'] == 'continue'
                                 ? layout.previewWidth
@@ -887,8 +1022,12 @@ class _FeedState extends State<Feed> {
                     ((layout.width - 2 * spacing - 9 * (layout.columns - 1)) /
                             layout.columns) *
                         1.5 +
-                    8 +
-                    MediaQuery.textScalerOf(context).scale(12) * 2 * 1.3,
+                    (widget.index == 5
+                        ? 0
+                        : 8 +
+                              MediaQuery.textScalerOf(context).scale(12) *
+                                  2 *
+                                  1.3),
                 crossAxisSpacing: 9,
                 mainAxisSpacing: 9,
               ),

@@ -41,6 +41,8 @@ class MobileBrand extends StatelessWidget {
       child: OverflowBox(
         minWidth: 66,
         maxWidth: 66,
+        minHeight: 0,
+        maxHeight: double.infinity,
         child: Image.asset(
           'assets/bechi-flix.webp',
           width: 66,

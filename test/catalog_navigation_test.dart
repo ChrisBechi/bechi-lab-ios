@@ -19,6 +19,16 @@ class CatalogApi extends BechiApi {
     Map<String, dynamic>? body,
     CancelScope? scope,
   }) async {
+    if (path == 'genres') {
+      return [
+        {'slug': 'drama', 'name': 'Drama'},
+      ];
+    }
+    if (path.startsWith('search?')) {
+      return {
+        'items': [title],
+      };
+    }
     if (path == 'home?rankings=1') {
       return {
         'hero': [title],
@@ -139,31 +149,45 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('catalog-header'))).height,
+        50,
+      );
+      expect(
+        tester.getCenter(find.byType(Image).first).dx,
+        closeTo(config.$2.width / 2, .1),
+      );
       expect(find.text('Em alta na Netflix'), findsOneWidget);
       expect(find.text('Continuar assistindo'), findsNothing);
-      expect(find.text('#1'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
       final cover = find
-          .ancestor(of: find.text('#1'), matching: find.byType(ClipRRect))
+          .ancestor(
+            of: find.text('Indisponível'),
+            matching: find.byType(ClipRRect),
+          )
           .first;
       final width = (config.$2.width * .26).clamp(92.0, 150.0);
       expect(tester.getSize(cover).width, closeTo(width, .1));
       expect(tester.getSize(cover).height, closeTo(width * 1.5, .1));
       expect(
         tester.getTopLeft(cover).dx,
-        closeTo((config.$2.width * .036).clamp(12.0, 24.0), .1),
+        closeTo(
+          (config.$2.width * .036).clamp(12.0, 24.0) + width * 1.5 * .235,
+          .1,
+        ),
       );
       await tester.tap(find.text('Uma série'));
       await tester.pumpAndSettle();
-      expect(find.text('Assistir T1 EP1'), findsOneWidget);
-      expect(find.textContaining('Piloto'), findsNothing);
+      expect(find.text('T1 EP 1 - Piloto'), findsOneWidget);
+      expect(find.text('EP 1 · Piloto'), findsNothing);
       await tester.ensureVisible(find.text('Mais episódios'));
       await tester.tap(find.text('Mais episódios'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Piloto'), findsOneWidget);
+      expect(find.text('EP 1 · Piloto'), findsOneWidget);
       await tester.tap(find.byType(BackButton).last);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('Minha lista'));
-      await tester.tap(find.byTooltip('Minha lista'));
+      await tester.ensureVisible(find.byTooltip('Adicionar à Minha lista'));
+      await tester.tap(find.byTooltip('Adicionar à Minha lista'));
       await tester.pumpAndSettle();
       expect(api.saved, isTrue);
       await tester.pageBack();
@@ -188,6 +212,18 @@ void main() {
         closeTo((config.$2.width * .46).clamp(140.0, 240.0), .1),
       );
       expect(liveSize.aspectRatio, closeTo(16 / 9, .01));
+      await tester.tap(find.text('Buscar canal'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'outro');
+      await tester.pumpAndSettle();
+      expect(find.text('Nenhum canal encontrado.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Buscar'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Uma série'), findsWidgets);
+      expect(find.text('Drama'), findsOneWidget);
+      await tester.tap(find.text('Início'));
+      await tester.pumpAndSettle();
+      expect(find.text('Em alta na Netflix'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
