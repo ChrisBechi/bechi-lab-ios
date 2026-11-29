@@ -13,6 +13,58 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test('a catalog Abyss source uses the native Abyss connector', () async {
+    const source = SourceCase(
+      'hosted_video',
+      'BoraFlix · Dublado',
+      'Muquiranas',
+      'hosted_video',
+      slug: 'muquiranas',
+    );
+    var preparations = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'close') return null;
+      expect(call.method, 'prepare');
+      final args = Map<String, dynamic>.from(call.arguments as Map);
+      expect(args['kind'], 'c7');
+      expect(args['url'], 'https://abyssplayer.com/o2vvs_yYk');
+      expect(args['expectedTitle'], 'Muquiranas');
+      preparations++;
+      throw PlatformException(code: 'SOURCE_TEST');
+    });
+    final api = BechiApi(
+      store: MemorySessionStore(),
+      transport: (method, path, body, scope) async {
+        if (path == 'titles/muquiranas') {
+          return {
+            'data': {'id': 'series', 'kind': 'series'},
+          };
+        }
+        if (path.endsWith('/seasons')) return {'data': seasonsFor(source)};
+        if (path == 'playback/$streamId?delivery=native') {
+          return {
+            'data': {
+              'url': 'https://abyssplayer.com/o2vvs_yYk',
+              'title_name': 'Muquiranas',
+            },
+          };
+        }
+        throw StateError(path);
+      },
+    );
+    final session = NativeSourceSession(api, source, onStatus: (_) {});
+    try {
+      await expectLater(
+        session.open(),
+        throwsA(isA<ApiFailure>().having((e) => e.code, 'code', 'SOURCE_TEST')),
+      );
+      expect(preparations, 1);
+    } finally {
+      await session.close();
+      api.dispose();
+    }
+  });
+
   for (final (code, dnsUnavailable) in [
     ('SOURCE_DNS', true),
     ('SOURCE_ACCESS', true),

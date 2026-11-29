@@ -209,16 +209,17 @@ class NativeSourceSession {
     }
     var url = Uri.parse('${p['url']}');
     if (url.host == 'abyssplayer.com' || url.host == 'superflixapi.boats') {
+      final abyss = url.host == 'abyssplayer.com';
       onStatus(
-        source.id == 'c7'
-            ? 'Preparando o vídeo da C7…'
+        abyss
+            ? 'Preparando o vídeo…'
             : 'Abrindo a SuperFlix pela rede deste aparelho…',
       );
       _hosted ??= HostedSource(onStatus: onStatus);
       try {
         final local = await _hosted!.prepare(
           url: url.toString(),
-          kind: source.id == 'c7' ? 'c7' : 'superflix',
+          kind: abyss ? 'c7' : 'superflix',
           title: '${p['title_name'] ?? source.example}',
           season: (p['season_number'] as num?)?.toInt() ?? source.season,
           episode: (p['episode_number'] as num?)?.toInt() ?? source.episode,

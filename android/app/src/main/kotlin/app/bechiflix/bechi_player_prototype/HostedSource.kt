@@ -96,7 +96,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         if (kind == "superflix") {
             require(url.host == "superflixapi.boats" && Regex("^/(serie/[1-9][0-9]{0,8}/[1-9][0-9]?/[1-9][0-9]{0,2}|filme/[1-9][0-9]{0,8})$").matches(url.path))
         } else {
-            require(kind == "c7" && url.host == "abyssplayer.com" && Regex("^/[A-Za-z0-9]{5,32}$").matches(url.path))
+            require(kind == "c7" && url.host == "abyssplayer.com" && Regex("^/[A-Za-z0-9_-]{5,32}$").matches(url.path))
         }
         val root = if (kind == "c7" || movie) address else "https://superflixapi.boats/serie/${parts[1]}"
         val retained = if (reusable && target.optString("root") == root) rootDocument?.let { frames[it] } else null

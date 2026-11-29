@@ -37,7 +37,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       if kind == "superflix" {
         guard url.host == "superflixapi.boats", path.range(of: "^/(serie/[1-9][0-9]{0,8}/[1-9][0-9]?/[1-9][0-9]{0,2}|filme/[1-9][0-9]{0,8})$", options: .regularExpression) != nil else { fail(result, "SOURCE_INPUT"); return }
       } else {
-        guard url.host == "abyssplayer.com", path.range(of: "^/[A-Za-z0-9]{5,32}$", options: .regularExpression) != nil else { fail(result, "SOURCE_INPUT"); return }
+        guard url.host == "abyssplayer.com", path.range(of: "^/[A-Za-z0-9_-]{5,32}$", options: .regularExpression) != nil else { fail(result, "SOURCE_INPUT"); return }
       }
       let components = path.split(separator: "/"), movie = components.first == "filme"
       let root = kind == "c7" || movie ? urlText : "https://superflixapi.boats/serie/\(components[1])"
