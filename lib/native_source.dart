@@ -29,6 +29,7 @@ class NativeSourceSession {
     this.api,
     this.source, {
     required this.onStatus,
+    this.onTorrentStatus,
     this.lookupFailed = _lookupFailed,
     this.pollInterval = const Duration(seconds: 2),
     this.preparationTimeout = const Duration(minutes: 4),
@@ -36,9 +37,37 @@ class NativeSourceSession {
   final BechiApi api;
   final SourceCase source;
   final void Function(String) onStatus;
+  final void Function(Map<String, dynamic>?)? onTorrentStatus;
+  Timer? _torrentPoll;
+  bool _pollingTorrent = false;
+  DateTime? _lastTorrentStatus;
+  Future<void> _refreshTorrent(String id) async {
+    if (_closed || id != _torrent) return;
+    if (_lastTorrentStatus != null &&
+        DateTime.now().difference(_lastTorrentStatus!) >=
+            const Duration(seconds: 8)) {
+      onTorrentStatus?.call(null);
+      _lastTorrentStatus = null;
+    }
+    if (_pollingTorrent) return;
+    _pollingTorrent = true;
+    try {
+      final next = jsonMap(await _request('torrent/sessions/$id'));
+      if (!_closed && id == _torrent) {
+        _lastTorrentStatus = DateTime.now();
+        onTorrentStatus?.call(next);
+      }
+    } catch (_) {
+      if (!_closed && id == _torrent) onTorrentStatus?.call(null);
+    } finally {
+      _pollingTorrent = false;
+    }
+  }
+
   final Future<bool> Function(String host) lookupFailed;
   final Duration pollInterval, preparationTimeout;
   final scope = CancelScope();
+  CancelScope? _tuning;
   String? _torrent, _stream, _titleId, _superflixPath, _superflixSession;
   Timer? _heartbeat, _deadline;
   String? _cacheLease;
@@ -74,7 +103,11 @@ class NativeSourceSession {
     String method = 'GET',
     Map<String, dynamic>? body,
   }) => api.request(path, method: method, body: body, scope: scope);
-  Future<NativePlayback> open({String? streamId}) async {
+  Future<NativePlayback> open({
+    String? streamId,
+    LiveFeed? feed,
+    bool refresh = false,
+  }) async {
     scope.check();
     _heartbeat?.cancel();
     await _releaseOwned();
@@ -93,18 +126,31 @@ class NativeSourceSession {
     }
     if (source.isLive) {
       onStatus('Conectando à transmissão…');
-      final p = jsonMap(
-        await _request(
-          'live/resolve',
-          method: 'POST',
-          body: {
-            'kind': source.isEvent ? 'event' : 'channel',
-            'id': source.liveId,
-            'source_index': 0,
-            'relay': true,
-          },
-        ),
-      );
+      _tuning?.cancel();
+      final tuning = CancelScope();
+      _tuning = tuning;
+      final remove = scope.listen(tuning.cancel);
+      late Map<String, dynamic> p;
+      try {
+        p = jsonMap(
+          await api.request(
+            'live/resolve',
+            method: 'POST',
+            scope: tuning,
+            body: {
+              'kind': source.isEvent ? 'event' : 'channel',
+              'id': feed?.id ?? source.liveId,
+              'source_index': feed?.index ?? 0,
+              'relay': true,
+              if (refresh) 'refresh': true,
+            },
+          ),
+        );
+        tuning.check();
+      } finally {
+        remove();
+        if (identical(_tuning, tuning)) _tuning = null;
+      }
       if (p['mode'] == 'iframe') {
         throw const ApiFailure(
           'NATIVE_SOURCE',
@@ -412,6 +458,8 @@ class NativeSourceSession {
     for (;;) {
       _checkDeadline();
       final state = jsonMap(await _request('torrent/sessions/$_torrent'));
+      _lastTorrentStatus = DateTime.now();
+      onTorrentStatus?.call(state);
       final files = jsonRows(state['files']);
       files.sort(
         (a, b) =>
@@ -429,7 +477,7 @@ class NativeSourceSession {
         );
         selected = true;
       }
-      onStatus('Preparando o primeiro trecho · ${state['peers'] ?? 0} fontes');
+      onStatus('Preparando o primeiro trecho…');
       if (['FAILED', 'ERROR', 'STOPPED', 'CLOSED'].contains(state['state'])) {
         throw const ApiFailure(
           'SOURCE_TORRENT',
@@ -447,6 +495,13 @@ class NativeSourceSession {
             const Duration(seconds: 10),
             (_) => unawaited(heartbeat()),
           );
+          final sessionId = _torrent!;
+          if (onTorrentStatus != null) {
+            _torrentPoll = Timer.periodic(
+              const Duration(seconds: 2),
+              (_) => unawaited(_refreshTorrent(sessionId)),
+            );
+          }
           return current!;
         } on ApiFailure catch (e) {
           if (!['BUFFERING', 'NO_COMPLETE_PEER'].contains(e.code)) rethrow;
@@ -577,6 +632,7 @@ class NativeSourceSession {
   }
 
   Future<void> _releaseOwned() async {
+    _torrentPoll?.cancel();
     try {
       if (_torrent != null) {
         await api.request('torrent/sessions/$_torrent', method: 'DELETE');

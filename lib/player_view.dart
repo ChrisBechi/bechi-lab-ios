@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/cupertino.dart';
+import 'player_controls.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -52,11 +52,13 @@ class NativePlayerPage extends StatefulWidget {
     required this.api,
     required this.source,
     this.player,
+    this.onTuned,
   });
   final BechiApi api;
   final SourceCase source;
   // Tests can supply a real native engine; this route owns its lifecycle.
   final Player? player;
+  final ValueChanged<LiveFeed>? onTuned;
   @override
   State<NativePlayerPage> createState() => NativePlayerPageState();
 }
@@ -99,6 +101,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
   late final NativeSourceSession session = NativeSourceSession(
     widget.api,
     widget.source,
+    onTorrentStatus: (value) {
+      if (mounted && !closing) setState(() => torrentStatus = value);
+    },
     onStatus: (message) {
       if (mounted) setState(() => status = message);
     },
@@ -107,6 +112,15 @@ class NativePlayerPageState extends State<NativePlayerPage>
   NativePlayback? playback;
   String status = 'Preparando reprodução…', quality = 'Automática';
   String? error;
+  Map<String, dynamic>? torrentStatus;
+  late LiveFeed selectedFeed =
+      widget.source.liveFeeds
+          .where((f) => f.id == widget.source.liveId)
+          .firstOrNull ??
+      (id: widget.source.liveId ?? '', index: 0, label: widget.source.example);
+  late List<LiveFeed> liveFeeds = [...widget.source.liveFeeds];
+  bool menuOpen = false;
+  double volumeBeforeMute = 100;
   String? subtitleSelection;
   bool controls = true, busy = false, closing = false, audioChosen = false;
   int revision = 0;
@@ -225,7 +239,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     unawaited(open());
   }
 
-  Future<void> open({String? streamId}) async {
+  Future<void> open({String? streamId, bool refresh = false}) async {
     final current = ++revision;
     startup.reset();
     startup.start();
@@ -239,10 +253,27 @@ class NativePlayerPageState extends State<NativePlayerPage>
       quality = 'Automática';
     });
     try {
-      final data = await session.open(streamId: streamId);
+      final data = await session.open(
+        streamId: streamId,
+        feed: widget.source.isLive ? selectedFeed : null,
+        refresh: refresh,
+      );
       if (!mounted || closing || current != revision) return;
       setState(() {
         playback = data;
+        if (data.isLive) {
+          if (!liveFeeds.contains(selectedFeed)) liveFeeds.add(selectedFeed);
+          final count = (data.metadata['source_count'] as num?)?.toInt() ?? 1;
+          for (var i = 0; i < count; i++) {
+            if (!liveFeeds.any((f) => f.id == selectedFeed.id && f.index == i)) {
+              liveFeeds.add((
+                id: selectedFeed.id,
+                index: i,
+                label: '${selectedFeed.label} · Fonte ${i + 1}',
+              ));
+            }
+          }
+        }
         status = 'Iniciando o player do aparelho…';
       });
       await configureNativeEngine(player);
@@ -263,6 +294,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
         mediaLoaded = true;
         busy = false;
       });
+      if (data.isLive) widget.onTuned?.call(selectedFeed);
       scheduleHide();
     } catch (e) {
       if (mounted && !closing && current == revision) {
@@ -313,9 +345,11 @@ class NativePlayerPageState extends State<NativePlayerPage>
 
   void scheduleHide() {
     hideTimer?.cancel();
-    if (player.state.playing) {
+    if (player.state.playing && !menuOpen && !closing) {
       hideTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted && !busy) setState(() => controls = false);
+        if (mounted && !busy && !menuOpen && player.state.playing) {
+          setState(() => controls = false);
+        }
       });
     }
   }
@@ -364,27 +398,35 @@ class NativePlayerPageState extends State<NativePlayerPage>
     required WidgetBuilder builder,
     bool isScrollControlled = false,
   }) {
-    if (Theme.of(context).platform == TargetPlatform.iOS) {
-      return showCupertinoModalPopup<T>(
-        context: context,
-        builder: (ctx) => CupertinoPopupSurface(
-          child: Material(
-            color: Colors.transparent,
+    hideTimer?.cancel();
+    menuOpen = true;
+    return showDialog<T>(
+      context: context,
+      barrierColor: Colors.black38,
+      builder: (ctx) => SafeArea(
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * .82,
+                maxWidth: 520,
+                maxHeight: MediaQuery.sizeOf(ctx).height * .84,
               ),
-              child: builder(ctx),
+              child: Material(
+                color: const Color(0xff14202d),
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: builder(ctx),
+              ),
             ),
           ),
         ),
-      );
-    }
-    return showModalBottomSheet<T>(
-      context: context,
-      builder: builder,
-      isScrollControlled: isScrollControlled,
-    );
+      ),
+    ).whenComplete(() {
+      menuOpen = false;
+      if (mounted && !closing) scheduleHide();
+    });
   }
 
   Future<void> chooseQuality() async {
@@ -457,85 +499,221 @@ class NativePlayerPageState extends State<NativePlayerPage>
     }
   }
 
-  Future<void> chooseAudio() async {
-    hideTimer?.cancel();
-    final tracks = player.state.tracks.audio
-        .where((t) => t.id != 'no' && t.id != 'auto')
-        .toList();
-    final track = await _playerSheet<AudioTrack>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('Áudio')),
-            for (final t in tracks)
-              ListTile(
-                title: Text(t.title ?? t.language ?? 'Áudio ${t.id}'),
-                selected: t.id == player.state.track.audio.id,
-                onTap: () => Navigator.pop(context, t),
-              ),
-          ],
+  List<AudioTrack> get audioTracks => player.state.tracks.audio
+      .where((t) => t.id != 'no' && t.id != 'auto')
+      .toList();
+  List<SubtitleTrack> get subtitleTracks => [
+    ...player.state.tracks.subtitle.where(
+      (t) => t.id != 'no' && t.id != 'auto',
+    ),
+    for (final t in jsonRows(
+      jsonMap(playback?.metadata['stream'])['subtitles'],
+    ))
+      if (t['content'] is String)
+        SubtitleTrack.data(
+          t['content'],
+          title: t['label']?.toString(),
+          language: t['language_code']?.toString(),
         ),
-      ),
-    );
-    if (track != null) {
-      audioChosen = true;
-      await player.setAudioTrack(track);
-    }
-    scheduleHide();
+  ];
+  String trackName(String? lang, String? title, String fallback) {
+    if (title != null && title.isNotEmpty) return title;
+    if (matchesLanguage('pt-BR', lang, null)) return 'Português';
+    if (matchesLanguage('en', lang, null)) return 'Inglês';
+    return lang ?? fallback;
   }
 
-  Future<void> chooseSubtitle() async {
-    hideTimer?.cancel();
-    final tracks = player.state.tracks.subtitle
-        .where((t) => t.id != 'no' && t.id != 'auto')
-        .toList();
-    final track = await _playerSheet<SubtitleTrack>(
+  Future<void> applyLanguage(AudioTrack? audio, SubtitleTrack? sub) async {
+    if (audio != null) {
+      audioChosen = true;
+      await player.setAudioTrack(audio);
+    }
+    if (sub != null) {
+      subtitleSelection = sub.id;
+      await selectNativeSubtitle(player, sub);
+    }
+    if (mounted && !closing) {
+      setState(() {});
+      scheduleHide();
+    }
+  }
+
+  Future<void> chooseLanguages() async {
+    final audios = audioTracks, subs = subtitleTracks;
+    final pick = await _playerSheet<({AudioTrack? audio, SubtitleTrack? sub})>(
       context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('Legendas')),
-            ListTile(
-              title: const Text('Desativadas'),
-              selected:
-                  (subtitleSelection ?? player.state.track.subtitle.id) == 'no',
-              onTap: () => Navigator.pop(context, SubtitleTrack.no()),
-            ),
-            for (final t in tracks)
-              ListTile(
-                title: Text(t.title ?? t.language ?? 'Legenda ${t.id}'),
-                selected:
-                    t.id ==
-                    (subtitleSelection ?? player.state.track.subtitle.id),
-                onTap: () => Navigator.pop(context, t),
-              ),
-            for (final t in jsonRows(
-              jsonMap(playback?.metadata['stream'])['subtitles'],
-            ))
-              if (t['content'] is String)
-                ListTile(
-                  title: Text('${t['label'] ?? t['language_code']}'),
-                  onTap: () => Navigator.pop(
-                    context,
-                    SubtitleTrack.data(
-                      t['content'] as String,
-                      title: '${t['label'] ?? 'Legenda'}',
-                      language: '${t['language_code'] ?? 'pt'}',
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: const Text('Áudio e legendas'),
+            trailing: CloseButton(onPressed: () => Navigator.pop(ctx)),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (audios.isNotEmpty)
+                    Expanded(
+                      child: Column(
+                        children: [
+                          const ListTile(title: Text('Áudio')),
+                          for (final t in audios)
+                            ListTile(
+                              selected: player.state.track.audio.id == t.id,
+                              title: Text(
+                                trackName(t.language, t.title, 'Áudio ${t.id}'),
+                              ),
+                              onTap: () => Navigator.pop(ctx, (
+                                audio: t,
+                                sub: null as SubtitleTrack?,
+                              )),
+                            ),
+                        ],
+                      ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        const ListTile(title: Text('Legendas')),
+                        for (final t in [SubtitleTrack.no(), ...subs])
+                          ListTile(
+                            selected:
+                                (subtitleSelection ??
+                                    player.state.track.subtitle.id) ==
+                                t.id,
+                            title: Text(
+                              t.id == 'no'
+                                  ? 'Desativadas'
+                                  : trackName(
+                                      t.language,
+                                      t.title,
+                                      'Legenda ${t.id}',
+                                    ),
+                            ),
+                            onTap: () => Navigator.pop(ctx, (
+                              audio: null as AudioTrack?,
+                              sub: t,
+                            )),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-          ],
-        ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
-    if (track != null) {
-      await selectNativeSubtitle(player, track);
-      if (mounted) setState(() => subtitleSelection = track.id);
+    if (pick != null && mounted) await applyLanguage(pick.audio, pick.sub);
+  }
+
+  Future<void> chooseOptions() async {
+    final picked = await _playerSheet<String>(
+      context: context,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: const Text('Opções de reprodução'),
+            trailing: CloseButton(onPressed: () => Navigator.pop(ctx)),
+          ),
+          ListTile(
+            title: const Text('Navegação'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: const Key('seek-back'),
+                  tooltip: 'Retroceder 10 segundos',
+                  icon: const Icon(Icons.replay_10),
+                  onPressed: () =>
+                      seek(player.state.position - const Duration(seconds: 10)),
+                ),
+                IconButton(
+                  key: const Key('seek-forward'),
+                  tooltip: 'Avançar 10 segundos',
+                  icon: const Icon(Icons.forward_10),
+                  onPressed: () =>
+                      seek(player.state.position + const Duration(seconds: 10)),
+                ),
+              ],
+            ),
+          ),
+          ListTile(
+            title: Text(player.state.volume > 0 ? 'Silenciar' : 'Ativar som'),
+            leading: Icon(
+              player.state.volume > 0
+                  ? Icons.volume_up_outlined
+                  : Icons.volume_off_outlined,
+            ),
+            onTap: () => Navigator.pop(ctx, 'volume'),
+          ),
+          if (playback?.variants.isNotEmpty == true)
+            ListTile(
+              title: const Text('Qualidade'),
+              trailing: Text(quality),
+              onTap: () => Navigator.pop(ctx, 'quality'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || closing) return;
+    if (picked == 'quality') await chooseQuality();
+    if (picked == 'volume') {
+      final v = player.state.volume;
+      if (v > 0) volumeBeforeMute = v;
+      await player.setVolume(v > 0 ? 0 : volumeBeforeMute);
     }
-    scheduleHide();
+  }
+
+  Future<void> chooseLiveFeed() async {
+    final feed = await _playerSheet<LiveFeed>(
+      context: context,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: const Text('Fonte da transmissão'),
+            trailing: CloseButton(onPressed: () => Navigator.pop(ctx)),
+          ),
+          for (final f in liveFeeds)
+            ListTile(
+              title: Text(f.label),
+              selected: f == selectedFeed,
+              trailing: f == selectedFeed ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(ctx, f),
+            ),
+        ],
+      ),
+    );
+    if (feed != null &&
+        mounted &&
+        !closing &&
+        (feed != selectedFeed || error != null)) {
+      await tuneLive(feed);
+    }
+  }
+
+  Future<void> tuneLive(LiveFeed feed) async {
+    if (closing) return;
+    final generation = ++revision;
+    final refresh = selectedFeed == feed;
+    setState(() {
+      selectedFeed = feed;
+      busy = true;
+      error = null;
+      status = 'Sintonizando transmissão…';
+    });
+    try {
+      await player.stop();
+    } finally {
+      if (mounted && !closing && revision == generation) {
+        await open(refresh: refresh);
+      }
+    }
   }
 
   Future<void> chooseEpisode() async {
@@ -560,6 +738,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
                       null)
                     ListTile(
                       title: Text('${ep['episode_number']} · ${ep['name']}'),
+                      selected: ep['id'] == playback?.metadata['episode_id'],
+                      subtitle: ep['id'] == playback?.metadata['episode_id']
+                          ? const Text('Em reprodução')
+                          : null,
                       onTap: () => Navigator.pop(
                         context,
                         '${selectSource(widget.source, jsonRows(ep['streams']))!['id']}',
@@ -577,27 +759,126 @@ class NativePlayerPageState extends State<NativePlayerPage>
     if (mounted && !closing) scheduleHide();
   }
 
-  static String time(Duration duration) {
-    final s = duration.inSeconds;
-    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  Future<void> appearance() async {
+    final size = await _playerSheet<String>(
+      context: context,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: const Text('Tamanho das legendas'),
+            trailing: CloseButton(onPressed: () => Navigator.pop(ctx)),
+          ),
+          for (final item in {
+            'small': 'Pequena',
+            'normal': 'Normal',
+            'large': 'Grande',
+          }.entries)
+            ListTile(
+              title: Text(item.value),
+              selected:
+                  item.key ==
+                  (widget.api.preferences['subtitle_size'] ?? 'normal'),
+              onTap: () => Navigator.pop(ctx, item.key),
+            ),
+        ],
+      ),
+    );
+    if (size == null || !mounted) return;
+    try {
+      final updated = jsonMap(
+        await widget.api.request(
+          'me/preferences',
+          method: 'PUT',
+          body: {...widget.api.preferences, 'subtitle_size': size},
+        ),
+      );
+      widget.api.preferences = updated;
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível salvar o tamanho das legendas.'),
+          ),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = player.state,
-        landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
-    final total = state.duration.inMilliseconds.toDouble(),
-        position = dragging ?? state.position.inMilliseconds.toDouble();
-    final data = playback?.metadata;
-    final title = playback?.name ?? widget.source.example;
-    final season = data?['season_number'], episode = data?['episode_number'];
-    final heading = season is num && episode is num
-        ? '$title · T$season EP$episode'
-        : title;
-    final action =
-        mediaLoaded && !busy && error == null && playback?.isLive == false
+    final state = player.state, data = playback?.metadata;
+    final live = widget.source.isLive,
+        ready = mediaLoaded && !busy && error == null;
+    final visible = controls || busy || error != null || state.buffering;
+    final audios = audioTracks, subs = subtitleTracks;
+    final pt = audios
+        .where((t) => matchesLanguage('pt-BR', t.language, t.title))
+        .firstOrNull;
+    final other = audios.where((t) => t != pt).firstOrNull;
+    final legend = subs
+        .where((t) => matchesLanguage('pt-BR', t.language, t.title))
+        .firstOrNull;
+    final action = ready && !live
         ? episodeAction(data, state.position, state.duration)
         : null;
+    final guide = live
+        ? liveProgramLine(widget.source.programs, DateTime.now())
+        : null;
+    final title =
+        data?['title_name']?.toString() ??
+        playback?.name ??
+        widget.source.example;
+    final epLabel = [
+      if (data?['season_number'] != null) 'T${data!['season_number']}',
+      if (data?['episode_number'] != null) 'E${data!['episode_number']}',
+      if (data?['episode_name'] != null) '${data!['episode_name']}',
+    ].join(' · ');
+    Widget preset(String label, AudioTrack audio, SubtitleTrack? sub) =>
+        PlayerPill(
+          label,
+          () => applyLanguage(audio, sub ?? SubtitleTrack.no()),
+          selected:
+              state.track.audio.id == audio.id &&
+              (subtitleSelection ?? state.track.subtitle.id) ==
+                  (sub?.id ?? 'no'),
+        );
+    final utilities = <Widget>[
+      if (pt != null && (audios.length > 1 || legend != null))
+        preset('Português', pt, null),
+      if (other != null && audios.length > 1)
+        preset(
+          trackName(other.language, other.title, 'Áudio') +
+              (legend == null ? '' : ' com legendas'),
+          other,
+          legend,
+        ),
+      if (pt != null && legend != null)
+        preset('Português com legendas', pt, legend),
+      if (playback?.variants.isNotEmpty == true)
+        PlayerPill(quality, chooseQuality, key: const Key('player-quality')),
+      if (session.seasons.isNotEmpty)
+        IconButton(
+          key: const Key('player-episodes'),
+          tooltip: 'Episódios',
+          onPressed: chooseEpisode,
+          icon: const Icon(Icons.playlist_play),
+        ),
+      if (audios.isNotEmpty || subs.isNotEmpty)
+        PlayerPill(
+          'Outro…',
+          chooseLanguages,
+          key: const Key('player-languages'),
+        ),
+      if (subs.isNotEmpty)
+        IconButton(
+          tooltip: 'Aparência das legendas',
+          onPressed: appearance,
+          icon: const Icon(Icons.settings_outlined),
+        ),
+    ];
+    final inset = (MediaQuery.sizeOf(context).width * .045).clamp(14.0, 44.0);
     return PopScope(
       canPop: closing,
       onPopInvokedWithResult: (didPop, result) {
@@ -605,344 +886,303 @@ class NativePlayerPageState extends State<NativePlayerPage>
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: SafeArea(
-          top: !landscape,
-          bottom: !landscape,
-          child: Column(
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            setState(() => controls = !controls);
+            if (controls) scheduleHide();
+          },
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              if (!landscape)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+              Video(
+                key: const Key('native-video'),
+                controller: controller,
+                controls: NoVideoControls,
+                fit: BoxFit.contain,
+                subtitleViewConfiguration: SubtitleViewConfiguration(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    16,
+                    visible && !live ? 116 : 18,
                   ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        key: const Key('player-back'),
-                        tooltip: 'Voltar',
-                        onPressed: leave,
-                        icon: const Icon(Icons.arrow_back),
-                      ),
-                      Expanded(
-                        child: Text(
-                          heading,
-                          maxLines: 2,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    setState(() => controls = !controls);
-                    if (controls) scheduleHide();
-                  },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Video(
-                        subtitleViewConfiguration: SubtitleViewConfiguration(
-                          style: const SubtitleViewConfiguration().style
-                              .copyWith(
-                                fontSize: switch (widget
-                                    .api
-                                    .preferences['subtitle_size']) {
-                                  'small' => 14.0,
-                                  'large' => 21.0,
-                                  _ => 17.0,
-                                },
-                              ),
-                        ),
-                        key: const Key('native-video'),
-                        controller: controller,
-                        controls: NoVideoControls,
-                        fit: BoxFit.contain,
-                      ),
-                      if (controls || busy || error != null)
-                        Container(color: Colors.black38),
-                      if (busy || state.buffering && error == null)
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const CircularProgressIndicator(),
-                              const SizedBox(height: 12),
-                              Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text(
-                                  busy ? status : 'Carregando vídeo…',
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                              if (busy &&
-                                  error == null &&
-                                  session.canShowSource)
-                                TextButton(
-                                  onPressed: session.showSource,
-                                  child: const Text('Ver página da fonte'),
-                                ),
-                            ],
-                          ),
-                        ),
-                      if (error != null)
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.error_outline, size: 32),
-                                const SizedBox(height: 12),
-                                Text(error!, textAlign: TextAlign.center),
-                                const SizedBox(height: 16),
-                                FilledButton(
-                                  onPressed: () => open(
-                                    streamId: session.seasons.isNotEmpty
-                                        ? session.activeStreamId
-                                        : null,
-                                  ),
-                                  child: const Text('Tentar novamente'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (landscape && controls)
-                        Positioned(
-                          top: 0,
-                          left: 4,
-                          right: 8,
-                          child: Row(
-                            children: [
-                              IconButton(
-                                key: const Key('player-back'),
-                                tooltip: 'Voltar',
-                                onPressed: leave,
-                                icon: const BackButtonIcon(),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  heading,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (controls && !busy && error == null)
-                        Positioned(
-                          left: 8,
-                          right: 8,
-                          bottom: 4,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: [
-                                  IconButton(
-                                    key: const Key('play-pause'),
-                                    tooltip: state.playing
-                                        ? 'Pausar'
-                                        : 'Reproduzir',
-                                    iconSize: 32,
-                                    onPressed: () async {
-                                      await player.playOrPause();
-                                      scheduleHide();
-                                    },
-                                    icon: Icon(
-                                      state.playing
-                                          ? Icons.pause_circle
-                                          : Icons.play_circle,
-                                    ),
-                                  ),
-                                  if (playback?.isLive != true)
-                                    IconButton(
-                                      key: const Key('seek-back'),
-                                      tooltip: 'Voltar 10 segundos',
-                                      iconSize: 24,
-                                      onPressed: () => seek(
-                                        state.position -
-                                            const Duration(seconds: 10),
-                                      ),
-                                      icon: const Icon(Icons.replay_10),
-                                    ),
-                                  if (playback?.isLive != true)
-                                    IconButton(
-                                      key: const Key('seek-forward'),
-                                      tooltip: 'Avançar 10 segundos',
-                                      iconSize: 24,
-                                      onPressed: () => seek(
-                                        state.position +
-                                            const Duration(seconds: 10),
-                                      ),
-                                      icon: const Icon(Icons.forward_10),
-                                    ),
-                                  if (playback?.isLive != true &&
-                                      total > 0) ...[
-                                    Text(
-                                      time(state.position),
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    Expanded(
-                                      child: Slider.adaptive(
-                                        key: const Key('player-seek'),
-                                        min: 0,
-                                        max: total,
-                                        value: position.clamp(0, total),
-                                        onChangeStart: (v) {
-                                          hideTimer?.cancel();
-                                          setState(() => dragging = v);
-                                        },
-                                        onChanged: (v) =>
-                                            setState(() => dragging = v),
-                                        onChangeEnd: (v) {
-                                          setState(() => dragging = null);
-                                          unawaited(
-                                            seek(
-                                              Duration(milliseconds: v.toInt()),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                    Text(
-                                      time(state.duration),
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  IconButton(
-                                    key: const Key('player-audio'),
-                                    tooltip: 'Áudio',
-                                    onPressed: chooseAudio,
-                                    icon: const Icon(
-                                      Icons.headphones,
-                                      size: 22,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    key: const Key('player-subtitles'),
-                                    tooltip: 'Legendas',
-                                    onPressed: chooseSubtitle,
-                                    icon: const Icon(
-                                      Icons.subtitles_outlined,
-                                      size: 22,
-                                    ),
-                                  ),
-                                  if (playback?.variants.isNotEmpty == true)
-                                    TextButton(
-                                      key: const Key('player-quality'),
-                                      onPressed: chooseQuality,
-                                      child: Text(
-                                        quality,
-                                        style: const TextStyle(fontSize: 11),
-                                      ),
-                                    ),
-                                  if (session.seasons.isNotEmpty)
-                                    IconButton(
-                                      key: const Key('player-episodes'),
-                                      tooltip: 'Episódios',
-                                      onPressed: chooseEpisode,
-                                      icon: const Icon(
-                                        Icons.playlist_play,
-                                        size: 24,
-                                      ),
-                                    ),
-                                  if (playback?.metadata['next_stream_id']
-                                      is String)
-                                    IconButton(
-                                      key: const Key('player-next'),
-                                      tooltip: 'Próximo episódio',
-                                      onPressed: openNext,
-                                      icon: const Icon(Icons.skip_next),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (action != null)
-                        Positioned(
-                          right: 16,
-                          bottom: controls ? 110 : 20,
-                          child: FilledButton.icon(
-                            icon: const Icon(Icons.skip_next),
-                            onPressed: action == 'next'
-                                ? openNext
-                                : () => seek(
-                                    Duration(
-                                      milliseconds:
-                                          ((data!['intro_end_seconds'] as num) *
-                                                  1000)
-                                              .round(),
-                                    ),
-                                  ),
-                            label: Text(
-                              action == 'next'
-                                  ? 'Próximo episódio'
-                                  : 'Pular abertura',
-                            ),
-                          ),
-                        ),
-                      if (state.completed &&
-                          mediaLoaded &&
-                          !busy &&
-                          error == null &&
-                          playback?.isLive == false &&
-                          data?['next_stream_id'] == null)
-                        Center(
-                          child: FilledButton.icon(
-                            icon: const Icon(Icons.replay),
-                            onPressed: () async {
-                              await seek(Duration.zero);
-                              if (mounted && !closing) await player.play();
-                            },
-                            label: const Text('Reproduzir novamente'),
-                          ),
-                        ),
-                    ],
+                  style: const SubtitleViewConfiguration().style.copyWith(
+                    fontSize: switch (widget.api.preferences['subtitle_size']) {
+                      'small' => 14,
+                      'large' => 21,
+                      _ => 17,
+                    },
                   ),
                 ),
               ),
-              if (!landscape)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+              if (visible)
+                const IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xb3000000),
+                          Colors.transparent,
+                          Colors.transparent,
+                          Color(0xd9000000),
+                        ],
+                        stops: [0, .33, .55, 1],
+                      ),
+                    ),
                   ),
-                  child: Row(
+                ),
+              if (visible)
+                SafeArea(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(inset, 10, inset, 8),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: live
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      key: const Key('player-back'),
+                                      tooltip: 'Voltar',
+                                      onPressed: leave,
+                                      icon: const Icon(Icons.arrow_back),
+                                    ),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            '🔴 AO VIVO',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Text(
+                                            widget.source.example,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          if (guide != null)
+                                            Text(
+                                              guide,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      key: const Key('play-pause'),
+                                      tooltip: state.playing
+                                          ? 'Pausar transmissão'
+                                          : 'Reproduzir transmissão',
+                                      onPressed: ready
+                                          ? player.playOrPause
+                                          : null,
+                                      icon: Icon(
+                                        state.playing
+                                            ? Icons.pause
+                                            : Icons.play_arrow,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Atualizar transmissão',
+                                      onPressed: busy
+                                          ? null
+                                          : () => tuneLive(selectedFeed),
+                                      icon: const Icon(Icons.refresh),
+                                    ),
+                                  ],
+                                ),
+                                if (liveFeeds.length > 1)
+                                  OutlinedButton.icon(
+                                    key: const Key('live-source'),
+                                    onPressed: chooseLiveFeed,
+                                    icon: const Icon(Icons.expand_more),
+                                    label: Text(
+                                      selectedFeed.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                PlayerHeading(
+                                  title: title,
+                                  episode: epLabel,
+                                  onBack: leave,
+                                  onRestart: ready
+                                      ? () async {
+                                          await seek(Duration.zero);
+                                          await player.play();
+                                        }
+                                      : null,
+                                  onNext:
+                                      ready && data?['next_stream_id'] is String
+                                      ? openNext
+                                      : null,
+                                  onOptions: ready ? chooseOptions : null,
+                                ),
+                                if (widget.source.sourceType == 'torrent')
+                                  TorrentSignal(status: torrentStatus),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              if ((busy || state.buffering) && error == null)
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Text(
-                          widget.source.name,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.white60,
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 10),
+                      Text(busy ? status : 'Carregando vídeo…'),
+                      if (busy && session.canShowSource)
+                        TextButton(
+                          onPressed: session.showSource,
+                          child: const Text('Ver página da fonte'),
+                        ),
+                    ],
+                  ),
+                ),
+              if (error != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 36),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Não foi possível reproduzir',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        Text(
+                          error!,
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        TextButton(
+                          onPressed: () => open(
+                            streamId: session.seasons.isNotEmpty
+                                ? session.activeStreamId
+                                : null,
+                          ),
+                          child: const Text('Tentar novamente'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (!live && controls && ready)
+                SafeArea(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PlayerTimeline(
+                            playing: state.playing,
+                            live: false,
+                            position: dragging == null
+                                ? state.position
+                                : Duration(milliseconds: dragging!.toInt()),
+                            duration: state.duration,
+                            onPlay: () async {
+                              await player.playOrPause();
+                              scheduleHide();
+                            },
+                            onSeekStart: (v) {
+                              hideTimer?.cancel();
+                              setState(() => dragging = v);
+                            },
+                            onDrag: (v) => setState(() => dragging = v),
+                            onSeekEnd: (v) {
+                              setState(() => dragging = null);
+                              unawaited(
+                                seek(Duration(milliseconds: v.toInt())),
+                              );
+                            },
+                          ),
+                          if (utilities.isNotEmpty)
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(spacing: 6, children: utilities),
+                            ),
+                        ],
                       ),
-                      Text(
-                        state.width != null
-                            ? '${state.width} × ${state.height}'
-                            : '',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.white60,
+                    ),
+                  ),
+                ),
+              if (action != null)
+                SafeArea(
+                  child: Align(
+                    alignment: Alignment.bottomRight,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: inset,
+                        bottom: controls ? 112 : 18,
+                      ),
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.skip_next),
+                        onPressed: action == 'next'
+                            ? openNext
+                            : () => seek(
+                                Duration(
+                                  milliseconds:
+                                      ((data!['intro_end_seconds'] as num) *
+                                              1000)
+                                          .round(),
+                                ),
+                              ),
+                        label: Text(
+                          action == 'next'
+                              ? 'Próximo episódio'
+                              : 'Pular abertura',
                         ),
                       ),
-                    ],
+                    ),
+                  ),
+                ),
+              if (state.completed &&
+                  ready &&
+                  !live &&
+                  data?['next_stream_id'] == null)
+                Center(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.replay),
+                    onPressed: () async {
+                      await seek(Duration.zero);
+                      await player.play();
+                    },
+                    label: const Text('Reproduzir novamente'),
                   ),
                 ),
             ],

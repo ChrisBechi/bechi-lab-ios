@@ -273,12 +273,7 @@ void main() {
             await tester.tap(find.byKey(const Key('native-video')));
             await tester.pump();
           }
-          await tester.tap(find.byKey(const Key('player-audio')));
-          await tester.pump(const Duration(milliseconds: 400));
-          expect(find.text('Áudio'), findsOneWidget);
-          Navigator.of(tester.element(find.text('Áudio'))).pop();
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.tap(find.byKey(const Key('player-subtitles')));
+          await tester.tap(find.byKey(const Key('player-languages')));
           await tester.pump(const Duration(milliseconds: 400));
           expect(find.text('Legendas'), findsOneWidget);
           expect(find.text('Desativadas'), findsOneWidget);

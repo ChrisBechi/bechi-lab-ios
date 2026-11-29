@@ -187,8 +187,9 @@ void main() {
           }
           outcome['stage'] = 'menus';
           for (final menu in <String, Future<void> Function()>{
-            'Áudio': state.chooseAudio,
-            'Legendas': state.chooseSubtitle,
+            if (!source.isLive) 'Áudio e legendas': state.chooseLanguages,
+            if (source.isLive && state.liveFeeds.length > 1)
+              'Fonte da transmissão': state.chooseLiveFeed,
             if (state.playback!.variants.isNotEmpty)
               'Qualidade': state.chooseQuality,
             if (state.session.seasons.isNotEmpty)

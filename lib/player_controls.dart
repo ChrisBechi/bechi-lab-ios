@@ -1,0 +1,301 @@
+import 'package:flutter/material.dart';
+
+String playerTime(Duration duration) {
+  final s = duration.isNegative ? 0 : duration.inSeconds;
+  final h = s ~/ 3600;
+  return '${h > 0 ? '$h:' : ''}${((s ~/ 60) % 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+class PlayerPill extends StatelessWidget {
+  const PlayerPill(
+    this.label,
+    this.onPressed, {
+    super.key,
+    this.selected = false,
+  });
+  final String label;
+  final VoidCallback onPressed;
+  final bool selected;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    child: TextButton(
+      style: TextButton.styleFrom(
+        backgroundColor: selected
+            ? const Color(0xCC647586)
+            : const Color(0xA0475564),
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        minimumSize: const Size(44, 32),
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      onPressed: onPressed,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (selected)
+            const Padding(
+              padding: EdgeInsets.only(right: 5),
+              child: Icon(Icons.check, size: 16),
+            ),
+          Text(label),
+        ],
+      ),
+    ),
+  );
+}
+
+class PlayerHeading extends StatelessWidget {
+  const PlayerHeading({
+    super.key,
+    required this.title,
+    this.episode = '',
+    required this.onBack,
+    this.onRestart,
+    this.onNext,
+    this.onOptions,
+  });
+  final String title, episode;
+  final VoidCallback onBack;
+  final VoidCallback? onRestart, onNext, onOptions;
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      IconButton(
+        key: const Key('player-back'),
+        tooltip: 'Voltar ao catálogo',
+        onPressed: onBack,
+        icon: const Icon(Icons.arrow_back),
+      ),
+      if (onRestart != null || onOptions != null)
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onRestart != null)
+              IconButton(
+                tooltip: 'Reproduzir do início',
+                onPressed: onRestart,
+                icon: const Icon(Icons.replay),
+              ),
+            if (onOptions != null)
+              PlayerPill(
+                'Opções',
+                onOptions!,
+                key: const Key('player-options'),
+              ),
+          ],
+        ),
+      if (onNext != null)
+        IconButton(
+          key: const Key('player-next'),
+          tooltip: 'Próximo episódio',
+          onPressed: onNext,
+          icon: const Icon(Icons.skip_next_outlined),
+        ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (episode.isNotEmpty)
+                Text(
+                  episode,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class PlayerTimeline extends StatelessWidget {
+  const PlayerTimeline({
+    super.key,
+    required this.playing,
+    required this.live,
+    required this.position,
+    required this.duration,
+    required this.onPlay,
+    required this.onSeekStart,
+    required this.onDrag,
+    required this.onSeekEnd,
+  });
+  final bool playing, live;
+  final Duration position, duration;
+  final VoidCallback onPlay;
+  final ValueChanged<double> onSeekStart, onDrag, onSeekEnd;
+  @override
+  Widget build(BuildContext context) {
+    final total = duration.inMilliseconds.toDouble();
+    final value = position.inMilliseconds
+        .toDouble()
+        .clamp(0.0, total > 0 ? total : 0.0)
+        .toDouble();
+    return Row(
+      children: [
+        IconButton.filled(
+          key: const Key('play-pause'),
+          tooltip: playing ? 'Pausar' : 'Reproduzir',
+          onPressed: onPlay,
+          style: IconButton.styleFrom(
+            backgroundColor: const Color(0xfff7f9fb),
+            foregroundColor: const Color(0xff111820),
+            fixedSize: const Size.square(48),
+          ),
+          icon: Icon(playing ? Icons.pause : Icons.play_arrow, size: 28),
+        ),
+        const SizedBox(width: 12),
+        if (live)
+          const Text(
+            '●  AO VIVO',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+          )
+        else ...[
+          Text(
+            playerTime(position),
+            semanticsLabel: 'Tempo decorrido ${playerTime(position)}',
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+              ),
+              child: Slider(
+                key: const Key('player-seek'),
+                activeColor: Colors.white,
+                inactiveColor: Colors.white38,
+                value: value,
+                max: total > 0 ? total : 1,
+                onChangeStart: total > 0 ? onSeekStart : null,
+                onChanged: total > 0 ? onDrag : null,
+                onChangeEnd: total > 0 ? onSeekEnd : null,
+              ),
+            ),
+          ),
+          Text(
+            total > 0 ? playerTime(duration - position) : '—:—',
+            semanticsLabel: 'Tempo restante ${playerTime(duration - position)}',
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+String? liveProgramLine(List<Map<String, dynamic>> rows, DateTime now) {
+  final dated = [
+    for (final row in rows)
+      if (row['title'] is String &&
+          DateTime.tryParse('${row['start']}') != null)
+        (
+          name: row['title'] as String,
+          start: DateTime.parse('${row['start']}'),
+          end: DateTime.tryParse('${row['end']}'),
+        ),
+  ]..sort((a, b) => a.start.compareTo(b.start));
+  final current = dated
+      .where(
+        (p) => !p.start.isAfter(now) && (p.end == null || p.end!.isAfter(now)),
+      )
+      .lastOrNull;
+  final next = dated.where((p) => p.start.isAfter(now)).firstOrNull;
+  final labels = [
+    if (current != null) 'Agora: ${current.name}',
+    if (next != null) 'A seguir: ${next.name}',
+  ];
+  return labels.isEmpty ? null : labels.join(' • ');
+}
+
+class TorrentSignal extends StatelessWidget {
+  const TorrentSignal({super.key, required this.status});
+  final Map<String, dynamic>? status;
+  @override
+  Widget build(BuildContext context) {
+    final count = status?['usefulPeers'] ?? status?['completePeers'];
+    final peers = count is int && count >= 0 ? count : null;
+    final transmission = status?['transmission'];
+    final raw = transmission is Map ? transmission['level'] : null;
+    final level =
+        peers != null && peers > 0 && raw is int && raw >= 1 && raw <= 4
+        ? raw
+        : 0;
+    final signal = status == null
+        ? 'Atualizando…'
+        : peers == 0
+        ? 'Buscando fontes…'
+        : ['Aguardando dados…', 'Péssimo', 'Ruim', 'Boa', 'Excelente'][level];
+    final buffer = status?['buffering'];
+    final required = buffer is Map ? buffer['requiredBytes'] : null;
+    final received = buffer is Map ? buffer['receivedBytes'] : null;
+    final progress = required is num && required > 0 && received is num
+        ? (received / required).clamp(0.0, 1.0)
+        : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 7,
+          children: [
+            const Icon(Icons.people_outline, size: 18),
+            Text(
+              "${peers ?? '—'} ${peers == 1 ? 'peer disponível' : 'peers disponíveis'}",
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: 2,
+              children: [
+                for (int i = 1; i <= 4; i++)
+                  Container(
+                    width: 3,
+                    height: 4.0 + i * 3,
+                    color: i <= level ? Colors.white : Colors.white30,
+                  ),
+              ],
+            ),
+            Text(signal),
+          ],
+        ),
+        if (progress != null)
+          SizedBox(
+            width: 180,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  'Reserva para reprodução · ${(progress * 100).round()}%',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                LinearProgressIndicator(
+                  value: progress,
+                  semanticsLabel: 'Reserva para reprodução',
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

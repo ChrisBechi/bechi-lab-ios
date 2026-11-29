@@ -1,5 +1,7 @@
 const bechiOrigin = 'https://bechi-flix.137-131-229-110.sslip.io';
 
+typedef LiveFeed = ({String id, int index, String label});
+
 class SourceCase {
   const SourceCase(
     this.id,
@@ -11,6 +13,8 @@ class SourceCase {
     this.episode = 1,
     this.liveId,
     this.isEvent = false,
+    this.liveFeeds = const [],
+    this.programs = const [],
     this.asset,
     this.preferredStreamId,
   });
@@ -18,6 +22,8 @@ class SourceCase {
   final String? slug, liveId, asset, preferredStreamId;
   final int season, episode;
   final bool isEvent;
+  final List<LiveFeed> liveFeeds;
+  final List<Map<String, dynamic>> programs;
   bool get isLive => liveId != null;
 }
 

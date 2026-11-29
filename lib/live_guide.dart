@@ -61,6 +61,17 @@ class _LiveGuideState extends State<LiveGuide> {
               'live',
               liveId: event['id'],
               isEvent: true,
+              liveFeeds: [
+                for (
+                  var i = 0;
+                  i <
+                      (event['players'] is List
+                          ? (event['players'] as List).length
+                          : ((event['source_count'] as num?)?.toInt() ?? 1));
+                  i++
+                )
+                  (id: '${event['id']}', index: i, label: 'Fonte ${i + 1}'),
+              ],
             ),
           ),
         ),
@@ -287,9 +298,30 @@ class _ChannelGuideState extends State<ChannelGuide> {
     return SourceCase(
       'live',
       item['source_label'] ?? item['name'],
-      widget.name,
+      item['name'] ?? widget.name,
       'live',
       liveId: item['id'],
+      programs:
+          widget.sources
+              .where((v) => channelKey(v) == channelKey(item))
+              .map(
+                (v) =>
+                    widget.guides[v['guide_id'] ?? v['id']] ??
+                    widget.guides[channelKey(v)],
+              )
+              .whereType<List<Item>>()
+              .where((rows) => rows.isNotEmpty)
+              .firstOrNull ??
+          [],
+      liveFeeds: [
+        for (final variant in widget.sources)
+          if (channelKey(variant) == channelKey(item))
+            (
+              id: '${variant['id']}',
+              index: 0,
+              label: '${variant['source_label'] ?? variant['name']}',
+            ),
+      ],
     );
   }
 
@@ -298,7 +330,17 @@ class _ChannelGuideState extends State<ChannelGuide> {
     setState(() => inPlayer = true);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    await showPage(context, NativePlayerPage(api: widget.api, source: source));
+    await showPage(
+      context,
+      NativePlayerPage(
+        api: widget.api,
+        source: source,
+        onTuned: (f) {
+          final next = widget.sources.indexWhere((v) => v['id'] == f.id);
+          if (mounted && next >= 0) setState(() => selected = next);
+        },
+      ),
+    );
     if (mounted) setState(() => inPlayer = false);
   }
 
