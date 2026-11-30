@@ -4,10 +4,10 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
 const script=await readFile(new URL('../assets/hosted_source.js',import.meta.url),'utf8');
-function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,movie=false}={}){
+function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,movie=false,title}={}){
  const messages=[],opens=[],requests=[],clicks=[],handlers=new Map();
  const target={kind,movie,epoch:'own-test-epoch',root:movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992',url:kind==='c7'?'https://abyssplayer.com/iwBlab3Rj':movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992/1/1',expectedTitle:'Sereias',season:1,episode:1};
- const document={title:kind==='c7'?'Berlim T01_EP-01_Dublado_1080p.mp4':'Sereias',querySelector(selector){if(selector==='.jwplayer[id]'&&(kind==='c7'||host!=='superflixapi.boats'))return{id:'video'};if(checkbox&&selector.includes('checkbox'))return{getClientRects:()=>[{}],click:()=>clicks.push(true)};return null;},querySelectorAll:()=>[],addEventListener:()=>{}};
+ const document={title:title??(kind==='c7'?'Berlim T01_EP-01_Dublado_1080p.mp4':'Sereias'),querySelector(selector){if(selector==='.jwplayer[id]'&&(kind==='c7'||host!=='superflixapi.boats'))return{id:'video'};if(checkbox&&selector.includes('checkbox'))return{getClientRects:()=>[{}],click:()=>clicks.push(true)};return null;},querySelectorAll:()=>[],addEventListener:()=>{}};
  const window={__bechiHostedTarget:target,webkit:{messageHandlers:{bechiHosted:{postMessage:m=>messages.push(m)}}},ALL_EPISODES:{1:[{ID:123,epi_num:1}]},fetchBootstrapOptions:(id,done)=>done([{ID:90,type:'1',is_fake:true},{ID:91,type:'2'},{ID:92,type:'1'}]),requirePageTokenClient:()=> 'normal-page-fixture',sfEdgeHeaders:()=>({'X-Own-Page':'fixture'}),API_URL_SOURCE:'/player/source',CSRF_TOKEN:'page-csrf-fixture',renderEpisodes:()=>{},closePlayer:()=>{},openIframe:(...args)=>opens.push(args),jwplayer:()=>({getConfig:()=>({title:'Sereias 1x1'}),getPlaylistItem:()=>({sources:[{file:media,label:'1080p',type:kind==='c7'?'mp4':'hls'}]}),pause:()=>{},setMute:()=>{}})};
  window.addEventListener=(name,callback)=>handlers.set(name,callback);
  if(movie)window.CURRENT_EPISODE={ID:456};
@@ -27,6 +27,16 @@ test('source rejection preserves failure instead of opening an unapproved player
 test('C7 exports media metadata for native playback',async()=>{
  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj'});await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');assert.equal(ready.format,'mp4');assert.equal(ready.variants[0].height,1080);
 });
+test('Abyss accepts catalog filenames and normalizes protocol-relative media in the actual provider document',async()=>{
+ for(const title of ['Extreme.Cheapskates.S01E02.1080p.[EMBEDPLAY].mp4','103235.mp4']){
+  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',title,media:'//media.example/own.mp4'});
+  await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');
+  assert.equal(ready?.url,'https://media.example/own.mp4');assert.equal(ready.format,'mp4');
+ }
+ const absent=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',title:'Video not found'});
+ await new Promise(resolve=>setTimeout(resolve,20));assert(!absent.messages.some(m=>m.type==='ready'));
+});
+
 test('provider fragment metadata stays in its origin and the native transport receives only the network URL',async()=>{
  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',media:'https://media.example/own.mp4#own-provider-metadata'});await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');assert.equal(ready.url,'https://media.example/own.mp4');assert.equal(ready.variants[0].url,ready.url);await r.window.__bechiReadHosted(ready.url,'bytes=0-9');assert.equal(r.requests.at(-1).url,'https://media.example/own.mp4#own-provider-metadata');
 });

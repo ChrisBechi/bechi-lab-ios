@@ -17,7 +17,7 @@
     return target?.kind === 'c7' && location.origin + location.pathname === target.url || target?.kind === 'superflix' && players.has(location.hostname) && /^\/video\/[a-f0-9]{32}$/.test(location.pathname);
   }
   function allowedMedia(value) {
-    try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && !u.port; } catch { return false; }
+    try { if (typeof value !== 'string' || !value.trim()) return false; const u = new URL(value, location.origin + location.pathname); return u.protocol === 'https:' && !u.username && !u.password && !u.port; } catch { return false; }
   }
   window.addEventListener?.('message', event => {
     // Observe the widget's real request for interaction. Never click it or
@@ -87,7 +87,7 @@
     if (!p) return;
     const config = p.getConfig?.() || {}, item = p.getPlaylistItem?.() || {}, name = config.title || document.title;
     const identity = /(\d+)\s*x\s*(\d+)/i.exec(name);
-    const matches = target.kind === 'c7' ? new RegExp(`^Berlim T01_EP-${String(target.episode).padStart(2, '0')}_Dublado_`).test(document.title) : normalize(name).includes(normalize(target.expectedTitle)) && (target.movie || identity && Number(identity[1]) === target.season && Number(identity[2]) === target.episode);
+    const matches = target.kind === 'c7' ? typeof document.title === 'string' && document.title.length < 512 && /\.(?:mp4|mkv|avi|mov|webm)\s*$/i.test(document.title) : normalize(name).includes(normalize(target.expectedTitle)) && (target.movie || identity && Number(identity[1]) === target.season && Number(identity[2]) === target.episode);
     if (!matches) return;
     const rows = (item.sources?.length ? item.sources : item.file ? [{file: item.file, type: 'hls'}] : config.sources || []).filter(v => allowedMedia(v.file));
     if (!rows.length) return;
@@ -97,7 +97,7 @@
     const variants = rows.map(v => {
       // Provider-only fragment metadata stays in this document. The native
       // transport sees an address; reads retain the provider's original input.
-      const media = new URL(v.file); media.hash = '';
+      const media = new URL(v.file, location.origin + location.pathname); media.hash = '';
       providerAddresses.set(media.href, v.file);
       return {url: media.href, height: Number.parseInt(v.label) || 0, label: v.label || 'Automática', type: v.type || (media.pathname.includes('.m3u8') ? 'hls' : 'mp4')};
     }).sort((a, b) => b.height - a.height);
