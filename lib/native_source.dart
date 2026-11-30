@@ -210,6 +210,18 @@ class NativeSourceSession {
     var url = Uri.parse('${p['url']}');
     if (url.host == 'abyssplayer.com' || url.host == 'superflixapi.boats') {
       final abyss = url.host == 'abyssplayer.com';
+      // A catalog episode can map to a different number in its provider's
+      // guide (for example, a provider that inserts a pilot before season 1).
+      // Keep catalog metadata intact and ask the provider for its URL's episode.
+      final providerPath = url.pathSegments;
+      final providerSeries =
+          !abyss && providerPath.length == 4 && providerPath.first == 'serie';
+      final providerSeason = providerSeries
+          ? int.tryParse(providerPath[2])
+          : null;
+      final providerEpisode = providerSeries
+          ? int.tryParse(providerPath[3])
+          : null;
       onStatus(
         abyss
             ? 'Preparando o vídeo…'
@@ -221,8 +233,14 @@ class NativeSourceSession {
           url: url.toString(),
           kind: abyss ? 'c7' : 'superflix',
           title: '${p['title_name'] ?? source.example}',
-          season: (p['season_number'] as num?)?.toInt() ?? source.season,
-          episode: (p['episode_number'] as num?)?.toInt() ?? source.episode,
+          season:
+              providerSeason ??
+              (p['season_number'] as num?)?.toInt() ??
+              source.season,
+          episode:
+              providerEpisode ??
+              (p['episode_number'] as num?)?.toInt() ??
+              source.episode,
         );
         p = {
           ...p,

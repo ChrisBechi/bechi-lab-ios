@@ -65,6 +65,54 @@ void main() {
     }
   });
 
+  test(
+    'SuperFlix opens the provider episode number when it differs from the catalog',
+    () async {
+      final source = sourceCases.first;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'close') return null;
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        expect(args['kind'], 'superflix');
+        expect(args['season'], 1);
+        expect(args['episode'], 2);
+        throw PlatformException(code: 'SOURCE_TEST');
+      });
+      final api = BechiApi(
+        store: MemorySessionStore(),
+        transport: (method, path, body, scope) async {
+          if (path == 'titles/${source.slug}') {
+            return {
+              'data': {'id': 'series', 'kind': 'series'},
+            };
+          }
+          if (path.endsWith('/seasons')) return {'data': seasonsFor(source)};
+          if (path == 'playback/$streamId?delivery=native') {
+            return {
+              'data': {
+                'url': 'https://superflixapi.boats/serie/59271/1/2',
+                'season_number': 1,
+                'episode_number': 1,
+              },
+            };
+          }
+          throw StateError(path);
+        },
+      );
+      final session = NativeSourceSession(api, source, onStatus: (_) {});
+      try {
+        await expectLater(
+          session.open(),
+          throwsA(
+            isA<ApiFailure>().having((e) => e.code, 'code', 'SOURCE_TEST'),
+          ),
+        );
+      } finally {
+        await session.close();
+        api.dispose();
+      }
+    },
+  );
+
   for (final (code, dnsUnavailable) in [
     ('SOURCE_DNS', true),
     ('SOURCE_ACCESS', true),
