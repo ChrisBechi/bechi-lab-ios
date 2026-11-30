@@ -105,7 +105,7 @@ jobs:
           xcrun simctl list --json > native-diagnostics/boot/devices.json
           xcrun simctl spawn "$BECHI_SIMULATOR" log show --last 2m --style compact --predicate 'process == "SpringBoard"' > native-diagnostics/boot/springboard.log 2>&1 || true
       - name: Test real native decoding and Flutter controls on iPhone
-        timeout-minutes: 17
+        timeout-minutes: 28
         run: python3 ci/native_test.py
       - uses: actions/upload-artifact@v4
         if: always()

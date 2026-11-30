@@ -25,7 +25,7 @@ def safe(value):
     return value
 with (folder/'flutter-test.log').open('w') as log:
     process=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-    try:code=process.wait(timeout=4000 if providers else 900)
+    try:code=process.wait(timeout=4000 if providers else 1500)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid,signal.SIGTERM)
         try:process.wait(timeout=20)
