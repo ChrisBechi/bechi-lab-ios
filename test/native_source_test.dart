@@ -50,6 +50,55 @@ List<Map<String, dynamic>> seasonsFor(SourceCase source) => [
 
 void main() {
   test(
+    'C7 retries one temporary metadata timeout and keeps the same selected episode',
+    () async {
+      final source = sourceCases.firstWhere((s) => s.id == 'c7');
+      var attempts = 0;
+      final api = BechiApi(
+        store: MemorySessionStore(),
+        transport: (method, path, body, scope) async {
+          if (path == 'titles/${source.slug}') {
+            return {
+              'data': {'id': titleId, 'kind': 'series'},
+            };
+          }
+          if (path == 'titles/$titleId/seasons') {
+            return {'data': seasonsFor(source)};
+          }
+          if (path.startsWith('playback/')) {
+            attempts++;
+            if (attempts == 1) {
+              throw const ApiFailure('TIMEOUT', 'Temporary server delay');
+            }
+            return {
+              'data': {
+                'url': '$bechiOrigin/api/v1/fixture/video.mp4',
+                'episode_number': 1,
+              },
+            };
+          }
+          if (path.startsWith('me/')) return {'data': {}};
+          throw StateError(path);
+        },
+      );
+      final session = NativeSourceSession(
+        api,
+        source,
+        onStatus: (_) {},
+        pollInterval: Duration.zero,
+      );
+      try {
+        final opened = await session.open();
+        expect(opened.url, endsWith('/fixture/video.mp4'));
+        expect(attempts, 2);
+        expect(session.activeStreamId, streamId);
+      } finally {
+        await session.close();
+        api.dispose();
+      }
+    },
+  );
+  test(
     'source selector keeps all providers separate and chooses the largest magnet',
     () {
       expect(sourceCases.map((s) => s.id).toSet(), hasLength(16));

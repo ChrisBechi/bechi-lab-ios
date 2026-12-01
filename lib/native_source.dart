@@ -200,12 +200,26 @@ class NativeSourceSession {
     _stream = '${stream['id']}';
     onStatus('Preparando o vídeo…');
     Map<String, dynamic> p;
+    var metadataRetries = 0;
     for (;;) {
       try {
         _checkDeadline();
         p = jsonMap(await _request('playback/$_stream?delivery=native'));
         break;
       } on ApiFailure catch (e) {
+        if (source.id == 'c7' &&
+            metadataRetries == 0 &&
+            const {
+              'TIMEOUT',
+              'NETWORK',
+              'C7_UPSTREAM',
+              'C7_EMPTY',
+            }.contains(e.code)) {
+          metadataRetries++;
+          onStatus('Atualizando o endereço do vídeo no servidor…');
+          await scope.delay(pollInterval);
+          continue;
+        }
         if (e.code != 'MEDIA_PREPARING') rethrow;
         onStatus('Preparando o arquivo no servidor…');
         await scope.delay(pollInterval);

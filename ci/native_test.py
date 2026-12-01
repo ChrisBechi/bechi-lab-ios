@@ -2,15 +2,16 @@
 import json,os,pathlib,re,signal,subprocess,sys,time
 
 providers='--providers' in sys.argv
+group=os.environ.get('BECHI_PROVIDER_GROUP')
+transport=providers and group=='c7-transport'
 folder=pathlib.Path('native-diagnostics/providers' if providers else 'native-diagnostics/codecs');folder.mkdir(parents=True,exist_ok=True)
-target='provider_flow_test.dart' if providers else 'native_player_test.dart'
+target='c7_transport_test.dart' if transport else 'provider_flow_test.dart' if providers else 'native_player_test.dart'
 command=['flutter','test','integration_test/'+target,'-d',os.environ['BECHI_SIMULATOR'],'--no-pub','--dart-define=BECHI_SIMULATOR_DECODER_ONLY=true','--timeout','5m' if providers else '2m']
 if not providers:command.append('--verbose')
-group = os.environ.get('BECHI_PROVIDER_GROUP')
-hosted_cases = ('c7',) if providers and group == 'c7' else ('superflix-telefonistas', 'superflix-sereias', 'c7') if providers and group == 'hosted' else ()
+hosted_cases = ('c7',) if providers and group in ('c7','c7-transport') else ('superflix-telefonistas', 'superflix-sereias', 'c7') if providers and group == 'hosted' else ()
 if hosted_cases:
     command.append('--dart-define=BECHI_PROVIDER_CASES=' + '|'.join(hosted_cases))
-if providers:
+if providers and not transport:
     assert re.fullmatch('[A-Za-z0-9_-]{40,100}',os.environ.get('BECHI_QA_TOKEN','')), 'A normal temporary QA session is required'
     os.environ['SIMCTL_CHILD_BECHI_QA_TOKEN']=os.environ['BECHI_QA_TOKEN']
     # Also set launchd's runtime environment: no test identity is baked into
@@ -20,7 +21,8 @@ if providers:
 
 def safe(value):
     if providers:
-        value=value.replace(os.environ['BECHI_QA_TOKEN'],'[temporary QA session]')
+        token=os.environ.get('BECHI_QA_TOKEN')
+        if token: value=value.replace(token,'[temporary QA session]')
         value=re.sub(r'https?://\S+','[media]',value)
         value=re.sub(r'(?im)^(cookie|authorization):.*$',r'\1: [redacted]',value)
     return value

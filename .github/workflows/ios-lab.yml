@@ -13,7 +13,7 @@ on:
       provider_group:
         type: choice
         default: all
-        options: [all, hosted, c7]
+        options: [all, hosted, c7, c7-transport]
         description: Providers to exercise when real-source testing is enabled
       runner:
         type: choice
@@ -105,10 +105,11 @@ jobs:
           xcrun simctl list --json > native-diagnostics/boot/devices.json
           xcrun simctl spawn "$BECHI_SIMULATOR" log show --last 2m --style compact --predicate 'process == "SpringBoard"' > native-diagnostics/boot/springboard.log 2>&1 || true
       - name: Test real native decoding and Flutter controls on iPhone
+        if: ${{ !inputs.providers || inputs.provider_group != 'c7-transport' }}
         timeout-minutes: 28
         run: python3 ci/native_test.py
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && (!inputs.providers || inputs.provider_group != 'c7-transport') }}
         with:
           name: Native-codec-diagnostics
           path: native-diagnostics/codecs/
@@ -120,6 +121,16 @@ jobs:
           BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
           BECHI_PROVIDER_GROUP: ${{ inputs.provider_group }}
         run: python3 ci/native_test.py --providers
+      - name: Verify C7 through the published API after the isolated transport check
+        if: ${{ !cancelled() && inputs.providers && inputs.provider_group == 'c7-transport' && steps.simulator.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 14
+        env:
+          BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
+          BECHI_PROVIDER_GROUP: c7
+        run: |
+          if test -d native-diagnostics/providers; then mv native-diagnostics/providers native-diagnostics/c7-transport; fi
+          python3 ci/native_test.py --providers
       - uses: actions/upload-artifact@v4
         if: always()
         with:
