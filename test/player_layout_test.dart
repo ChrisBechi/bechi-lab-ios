@@ -160,7 +160,9 @@ void main() {
       );
       expect(restartIcon.center.dy, closeTo(backIcon.center.dy, .1));
       expect(nextIcon.center.dy, closeTo(backIcon.center.dy, .1));
-      expect(option.top - restartIcon.bottom, inInclusiveRange(0, 4));
+      // Material's replay glyph has internal bottom padding. Bring the label
+      // into that padding so its visible pixels sit immediately below it.
+      expect(option.top - restartIcon.bottom, inInclusiveRange(-7, -3));
       final title = tester.getRect(find.text('Toy Story 5'));
       final peers = tester.getRect(find.text('8 peers disponíveis'));
       expect(peers.top - title.bottom, inInclusiveRange(0, 10));

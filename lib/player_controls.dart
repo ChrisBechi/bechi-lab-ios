@@ -82,7 +82,7 @@ class PlayerHeading extends StatelessWidget {
       if (onRestart != null || onOptions != null)
         SizedBox(
           width: 52,
-          height: onRestart != null && onOptions != null ? 52 : 44,
+          height: 44,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,
@@ -102,7 +102,7 @@ class PlayerHeading extends StatelessWidget {
                 ),
               if (onOptions != null)
                 Positioned(
-                  top: onRestart == null ? 13 : 34,
+                  top: onRestart == null ? 13 : 27,
                   left: 0,
                   right: 0,
                   child: TextButton(
