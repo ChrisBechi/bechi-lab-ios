@@ -226,9 +226,14 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
                 val read = reads[data.optString("request")] ?: return
                 if (read.frame != doc || read.host != host || !player) return
                 reads.remove(data.optString("request")); handler.removeCallbacks(read.timeout)
-                if (type == "readError") { fail(read.result, "SOURCE_READ"); return }
+                if (type == "readError") {
+                    val code = data.optString("code").takeIf { it in setOf("SOURCE_READ_CONTEXT", "SOURCE_READ_TIMEOUT", "SOURCE_READ_NETWORK", "SOURCE_SIZE") } ?: "SOURCE_READ"
+                    fail(read.result, code); return
+                }
                 try {
                     val payload = data.getJSONObject("payload")
+                    val status = payload.getInt("status")
+                    if (status !in listOf(200,206,416)) { read.result.success(mapOf("status" to status)); return }
                     val body = bytes ?: Base64.decode(payload.optString("data"), Base64.DEFAULT)
                     require(body.size <= 16777216)
                     read.result.success(mapOf("status" to payload.getInt("status"), "type" to payload.optString("type", "application/octet-stream"),

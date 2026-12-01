@@ -105,10 +105,10 @@
   }
   window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; providerAddresses.clear(); busy = false; human = false; failed = false; void inspect(); };
   window.__bechiReadHosted = async (url, range, binary = false) => {
-    if (!playerPage() || !allowedMedia(url) || sent !== target.epoch || range && !/^bytes=\d+-\d*$/.test(range)) throw Error('SOURCE_READ');
+    if (!playerPage() || !allowedMedia(url) || sent !== target.epoch || range && !/^bytes=\d+-\d*$/.test(range)) throw Error('SOURCE_READ_CONTEXT');
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
     try {
-      const response = await fetch(providerAddresses.get(url) || url, {credentials: 'same-origin', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
+      const response = await fetch(providerAddresses.get(url) || url, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
       if (![200, 206, 416].includes(response.status)) return {status: response.status};
       const reader = response.body?.getReader(), chunks = []; let length = 0;
       if (reader) try { for (;;) { const part = await reader.read(); if (part.done) break; if ((length += part.value.length) > 16777216) throw Error('SOURCE_SIZE'); chunks.push(part.value); } } finally { await reader.cancel(); }
@@ -116,6 +116,9 @@
       if (binary) return {status: response.status, type: response.headers.get('content-type'), range: response.headers.get('content-range'), data: bytes.buffer};
       let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
       return {status: response.status, type: response.headers.get('content-type'), range: response.headers.get('content-range'), data: btoa(text)};
+    } catch (error) {
+      if (error?.message === 'SOURCE_SIZE') throw error;
+      throw Error(error?.name === 'AbortError' ? 'SOURCE_READ_TIMEOUT' : 'SOURCE_READ_NETWORK');
     } finally { clearTimeout(timer); }
   };
   document.addEventListener('DOMContentLoaded', () => void inspect(), {once: true});

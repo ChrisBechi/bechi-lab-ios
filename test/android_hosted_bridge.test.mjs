@@ -30,3 +30,13 @@ test('an old source cannot issue reads after its episode has been replaced',asyn
  await f.bridge.onmessage({data:JSON.stringify({type:'read',epoch:'owned-epoch',request:'old-read',url:'https://media.example/own.mp4'})});
  assert.equal(f.reads.length,0);assert.equal(f.window.__bechiHostedTarget.epoch,'next-episode');
 });
+
+test('the bridge reports safe transport codes without leaking upstream error messages',async()=>{
+ const f=fixture();f.window.__bechiReadHosted=async()=>{throw Error('SOURCE_READ_NETWORK');};
+ await f.bridge.onmessage({data:JSON.stringify({type:'read',epoch:'owned-epoch',request:'owned-read',url:'https://media.example/own.mp4'})});
+ assert.equal(JSON.parse(f.messages.at(-1)).code,'SOURCE_READ_NETWORK');
+ f.window.__bechiReadHosted=async()=>{throw Error('private upstream information');};
+ await f.bridge.onmessage({data:JSON.stringify({type:'read',epoch:'owned-epoch',request:'owned-read',url:'https://media.example/own.mp4'})});
+ assert.equal(JSON.parse(f.messages.at(-1)).code,'SOURCE_READ');
+ assert(!f.messages.at(-1).includes('private upstream information'));
+});

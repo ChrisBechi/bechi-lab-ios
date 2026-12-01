@@ -233,19 +233,41 @@ class NativeSourceSession {
       );
       _hosted ??= HostedSource(onStatus: onStatus);
       try {
-        final local = await _hosted!.prepare(
-          url: url.toString(),
-          kind: abyss ? 'c7' : 'superflix',
-          title: '${p['title_name'] ?? source.example}',
-          season:
-              providerSeason ??
-              (p['season_number'] as num?)?.toInt() ??
-              source.season,
-          episode:
-              providerEpisode ??
-              (p['episode_number'] as num?)?.toInt() ??
-              source.episode,
-        );
+        late HostedPlayback local;
+        for (var attempt = 0; ; attempt++) {
+          try {
+            local = await _hosted!.prepare(
+              url: url.toString(),
+              kind: abyss ? 'c7' : 'superflix',
+              title: '${p['title_name'] ?? source.example}',
+              season:
+                  providerSeason ??
+                  (p['season_number'] as num?)?.toInt() ??
+                  source.season,
+              episode:
+                  providerEpisode ??
+                  (p['episode_number'] as num?)?.toInt() ??
+                  source.episode,
+            );
+            break;
+          } on ApiFailure catch (error) {
+            scope.check();
+            if (!abyss ||
+                attempt > 0 ||
+                !const {
+                  'SOURCE_READ_CONTEXT',
+                  'SOURCE_ACCESS',
+                }.contains(error.code)) {
+              rethrow;
+            }
+            // The public provider document can navigate or renew an expired
+            // media address between metadata and the first range request.
+            await _hosted!.close();
+            scope.check();
+            _hosted = HostedSource(onStatus: onStatus);
+            onStatus('Atualizando a conexão com o vídeo…');
+          }
+        }
         p = {
           ...p,
           'url': local.url.toString(),

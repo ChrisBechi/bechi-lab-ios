@@ -13,7 +13,7 @@ on:
       provider_group:
         type: choice
         default: all
-        options: [all, hosted]
+        options: [all, hosted, c7]
         description: Providers to exercise when real-source testing is enabled
       runner:
         type: choice

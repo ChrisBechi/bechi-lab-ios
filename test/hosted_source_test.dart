@@ -8,6 +8,137 @@ import 'package:bechi_player_prototype/bechi_api.dart';
 
 void main() {
   test(
+    'best quality starts without probing lower variants, which are prepared only when selected',
+    () async {
+      final calls = <String>[];
+      final source = HostedSource(
+        publicAddress: (_) async => true,
+        invoke: (method, args) async {
+          if (method == 'close') return {};
+          calls.add(args!['url'] as String);
+          if (args['url'].toString().endsWith('low.mp4')) {
+            return {'status': 403};
+          }
+          final range = RegExp(
+            r'bytes=(\d+)-(\d+)',
+          ).firstMatch(args['range'] as String)!;
+          final start = int.parse(range[1]!),
+              end = min(8191, int.parse(range[2]!));
+          return {
+            'status': 206,
+            'type': 'video/mp4',
+            'range': 'bytes $start-$end/8192',
+            'data': Uint8List(end - start + 1),
+          };
+        },
+      );
+      final client = HttpClient();
+      try {
+        final playback = await source.attach({
+          'frame': 'own-frame',
+          'format': 'mp4',
+          'variants': [
+            {'url': 'https://media.example/low.mp4', 'height': 360},
+            {'url': 'https://media.example/high.mp4', 'height': 1080},
+          ],
+        });
+        expect(playback.height, 1080);
+        expect(calls, ['https://media.example/high.mp4']);
+        final response = await (await client.getUrl(
+          Uri.parse(playback.variants.last['url']),
+        )).close();
+        await response.drain<void>();
+        expect(response.statusCode, 502);
+        expect(calls.last, 'https://media.example/low.mp4');
+        final request = await client.getUrl(playback.url);
+        request.headers.set('Range', 'bytes=0-99');
+        final video = await request.close();
+        expect(video.statusCode, 206);
+        expect((await video.expand((b) => b).toList()).length, 100);
+      } finally {
+        client.close(force: true);
+        await source.close();
+      }
+    },
+  );
+
+  for (final failure in [
+    'SOURCE_READ_NETWORK',
+    'SOURCE_READ_TIMEOUT',
+    'server',
+  ]) {
+    test(
+      'initial range retries $failure without creating another provider session',
+      () async {
+        var attempts = 0;
+        final source = HostedSource(
+          readRetryDelay: Duration.zero,
+          publicAddress: (_) async => true,
+          invoke: (method, args) async {
+            if (method == 'close') return {};
+            attempts++;
+            if (attempts == 1) {
+              if (failure == 'server') return {'status': 503};
+              throw ApiFailure(failure, 'Temporary failure');
+            }
+            return {
+              'status': 206,
+              'range': 'bytes 0-4095/8192',
+              'type': 'video/mp4',
+              'data': Uint8List(4096),
+            };
+          },
+        );
+        try {
+          final result = await source.attach({
+            'frame': 'frame',
+            'format': 'mp4',
+            'variants': [
+              {'url': 'https://media.example/own.mp4', 'height': 1080},
+            ],
+          });
+          expect(result.height, 1080);
+          expect(attempts, 2);
+        } finally {
+          await source.close();
+        }
+      },
+    );
+  }
+
+  test(
+    'permanent provider denial is preserved and is not retried as a network failure',
+    () async {
+      var attempts = 0;
+      final source = HostedSource(
+        readRetryDelay: Duration.zero,
+        publicAddress: (_) async => true,
+        invoke: (method, args) async {
+          if (method == 'close') return {};
+          attempts++;
+          return {'status': 403};
+        },
+      );
+      try {
+        await expectLater(
+          source.attach({
+            'frame': 'frame',
+            'format': 'mp4',
+            'variants': [
+              {'url': 'https://media.example/own.mp4', 'height': 1080},
+            ],
+          }),
+          throwsA(
+            isA<ApiFailure>().having((e) => e.code, 'code', 'SOURCE_ACCESS'),
+          ),
+        );
+        expect(attempts, 1);
+      } finally {
+        await source.close();
+      }
+    },
+  );
+  test(
     'owned MP4 supports native ranges, HEAD, suffix seek and private-session closing',
     () async {
       final bytes = await File('assets/fixtures/native-aac.mp4').readAsBytes();

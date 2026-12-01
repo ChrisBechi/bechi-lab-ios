@@ -34,8 +34,9 @@
       } else {
         bridge.postMessage(JSON.stringify({type: 'readResult', ...identity, payload: result}));
       }
-    } catch {
-      bridge.postMessage(JSON.stringify({type: 'readError', ...identity}));
+    } catch (error) {
+      const code = ['SOURCE_READ_CONTEXT','SOURCE_READ_TIMEOUT','SOURCE_READ_NETWORK','SOURCE_SIZE'].includes(error?.message) ? error.message : 'SOURCE_READ';
+      bridge.postMessage(JSON.stringify({type: 'readError', ...identity, code}));
     }
   };
 })();

@@ -86,18 +86,27 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       result(nil)
     case "read":
       guard let args = call.arguments as? [String: Any], args["epoch"] as? String == target["epoch"] as? String, let key = args["frame"] as? String, let frame = frames[key], let value = args["url"] as? String,
-            let url = URL(string: value), safeMedia(url), value.utf8.count <= 8192, let view = web else { fail(result, "SOURCE_READ"); return }
+            let url = URL(string: value), safeMedia(url), value.utf8.count <= 8192, let view = web else { fail(result, "SOURCE_READ_CONTEXT"); return }
       let range = args["range"] as? String
       if let range = range, range.range(of: "^bytes=[0-9]+-[0-9]*$", options: .regularExpression) == nil { fail(result, "SOURCE_RANGE"); return }
-      view.callAsyncJavaScript("return await window.__bechiReadHosted(url, range)", arguments: ["url": value, "range": range as Any? ?? NSNull()], in: frame, in: .page) { value in
+      view.callAsyncJavaScript("try { return await window.__bechiReadHosted(url, range); } catch (error) { return {failure: ['SOURCE_READ_CONTEXT','SOURCE_READ_TIMEOUT','SOURCE_READ_NETWORK','SOURCE_SIZE'].includes(error?.message) ? error.message : 'SOURCE_READ'}; }", arguments: ["url": value, "range": range as Any? ?? NSNull()], in: frame, in: .page) { value in
         switch value {
         case .success(let payload):
-          guard var payload = payload as? [String: Any], let encoded = payload["data"] as? String, encoded.utf8.count <= 23000000,
+          guard var payload = payload as? [String: Any] else { self.fail(result, "SOURCE_READ"); return }
+          if let failure = payload["failure"] as? String, ["SOURCE_READ_CONTEXT", "SOURCE_READ_TIMEOUT", "SOURCE_READ_NETWORK", "SOURCE_SIZE", "SOURCE_READ"].contains(failure) {
+            self.diagnostic("read_failure", ["code": failure]); self.fail(result, failure); return
+          }
+          if let status = payload["status"] as? Int, ![200,206,416].contains(status) {
+            self.diagnostic("read_response", ["status": status]);result(["status": status]); return
+          }
+          guard let encoded = payload["data"] as? String, encoded.utf8.count <= 23000000,
                 let bytes = Data(base64Encoded: encoded), bytes.count <= 16777216 else { self.fail(result, "SOURCE_READ"); return }
           // Binary channel payload avoids a second base64 copy in Dart.
           payload["data"] = FlutterStandardTypedData(bytes: bytes)
           result(payload)
-        case .failure: self.fail(result, "SOURCE_READ")
+        case .failure(let error):
+          self.diagnostic("read_bridge_failure", ["os_code": (error as NSError).code])
+          self.fail(result, "SOURCE_READ_CONTEXT")
         }
       }
     case "close":

@@ -6,7 +6,8 @@ folder=pathlib.Path('native-diagnostics/providers' if providers else 'native-dia
 target='provider_flow_test.dart' if providers else 'native_player_test.dart'
 command=['flutter','test','integration_test/'+target,'-d',os.environ['BECHI_SIMULATOR'],'--no-pub','--dart-define=BECHI_SIMULATOR_DECODER_ONLY=true','--timeout','5m' if providers else '2m']
 if not providers:command.append('--verbose')
-hosted_cases = ('superflix-telefonistas', 'superflix-sereias', 'c7') if providers and os.environ.get('BECHI_PROVIDER_GROUP') == 'hosted' else ()
+group = os.environ.get('BECHI_PROVIDER_GROUP')
+hosted_cases = ('c7',) if providers and group == 'c7' else ('superflix-telefonistas', 'superflix-sereias', 'c7') if providers and group == 'hosted' else ()
 if hosted_cases:
     command.append('--dart-define=BECHI_PROVIDER_CASES=' + '|'.join(hosted_cases))
 if providers:

@@ -25,6 +25,7 @@ class _Resource {
   final Uri url;
   final bool playlist;
   int? size;
+  bool progressive = false;
 }
 
 class _Bytes {
@@ -42,12 +43,14 @@ class HostedSource {
     HostedInvoke? invoke,
     Future<bool> Function(Uri)? publicAddress,
     this.onStatus,
+    this.readRetryDelay = const Duration(milliseconds: 500),
   }) : _invoke = invoke ?? _platform,
        _publicAddress = publicAddress ?? _resolvePublic;
   static const _channel = MethodChannel('app.bechiflix.native/hosted');
   static bool _callbacks = false;
   static final _listeners = <String, void Function(String)>{};
   final void Function(String)? onStatus;
+  final Duration readRetryDelay;
   final HostedInvoke _invoke;
   final Future<bool> Function(Uri) _publicAddress;
   HttpServer? _server;
@@ -80,6 +83,12 @@ class HostedSource {
         'SOURCE_UNAVAILABLE' =>
           'A fonte está indisponível. Tente novamente em instantes.',
         'SOURCE_TIMEOUT' => 'A fonte demorou a responder. Tente novamente.',
+        'SOURCE_READ_NETWORK' =>
+          'A conexão com o arquivo de vídeo foi interrompida. Tente novamente.',
+        'SOURCE_READ_TIMEOUT' =>
+          'O arquivo de vídeo demorou a responder. Tente novamente.',
+        'SOURCE_READ_CONTEXT' =>
+          'A página da fonte foi atualizada durante a abertura. Tente novamente.',
         'SOURCE_NO_RESPONSE' =>
           'A página de reprodução não respondeu no iPhone em 45 segundos. Verifique a conexão e tente novamente.',
         _ => 'A fonte não concluiu a preparação. Tente novamente.',
@@ -268,28 +277,47 @@ class HostedSource {
       final uri = mediaUrl('${row['url']}');
       await _checkAddress(uri);
       final id = _register(uri, playlist);
-      if (!playlist) {
-        final sample = await _read(id, 'bytes=0-4095');
-        final total = int.tryParse(sample.range?.split('/').last ?? '');
-        if (sample.status != 206 || total == null || total < 4096) {
-          throw const ApiFailure(
-            'SOURCE_RANGE',
-            'A fonte não entregou o arquivo.',
-          );
-        }
-        _resources[id]!.size = total;
-      }
+      _resources[id]!.progressive = !playlist;
       variants.add({...row, 'url': _local(id).toString()});
     }
     variants.sort(
       (a, b) =>
           ((b['height'] as num?) ?? 0).compareTo((a['height'] as num?) ?? 0),
     );
+    // A lower-quality variant must not delay or prevent opening the best one.
+    // Discover its length only if the user actually chooses that quality.
+    if (!playlist) {
+      await _ensureSize(
+        _resources.entries
+            .firstWhere(
+              (entry) => _local(entry.key).toString() == variants.first['url'],
+            )
+            .key,
+      );
+    }
     return HostedPlayback(
       Uri.parse(variants.first['url'] as String),
       variants,
       (variants.first['height'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  Future<void> _ensureSize(String id) async {
+    final item = _resources[id]!;
+    if (!item.progressive || item.size != null) return;
+    final sample = await _read(id, 'bytes=0-4095');
+    final total = int.tryParse(sample.range?.split('/').last ?? '');
+    if (sample.status != 206 ||
+        total == null ||
+        total < 4096 ||
+        sample.range != 'bytes 0-4095/$total' ||
+        sample.body.length != 4096) {
+      throw const ApiFailure(
+        'SOURCE_RANGE',
+        'A fonte não entregou o início do arquivo corretamente.',
+      );
+    }
+    item.size = total;
   }
 
   String rewritePlaylist(String text, Uri base) {
@@ -349,16 +377,57 @@ class HostedSource {
     final epoch = _epoch, item = _resources[id]!;
     final work = () async {
       await _checkAddress(item.url);
-      final value = await _invoke('read', {
-        'epoch': epoch,
-        'frame': _frame,
-        'url': item.url.toString(),
-        'range': ?range,
-      });
+      Map<String, dynamic>? value;
+      for (var attempt = 0; ; attempt++) {
+        try {
+          value = await _invoke('read', {
+            'epoch': epoch,
+            'frame': _frame,
+            'url': item.url.toString(),
+            'range': ?range,
+          });
+          final status = (value?['status'] as num?)?.toInt();
+          if (status == 429 || status != null && status >= 500) {
+            throw const ApiFailure(
+              'SOURCE_UNAVAILABLE',
+              'A fonte está temporariamente indisponível. Tente novamente.',
+            );
+          }
+          break;
+        } on ApiFailure catch (error) {
+          if (attempt >= 2 ||
+              !const {
+                'SOURCE_READ',
+                'SOURCE_READ_NETWORK',
+                'SOURCE_READ_TIMEOUT',
+                'SOURCE_UNAVAILABLE',
+              }.contains(error.code) ||
+              _closed ||
+              epoch != _epoch) {
+            rethrow;
+          }
+          await Future<void>.delayed(readRetryDelay * (attempt + 1));
+          if (_closed || epoch != _epoch) {
+            throw const ApiFailure('SOURCE_CLOSED', 'Reprodução encerrada.');
+          }
+        }
+      }
       if (_closed || epoch != _epoch) {
         throw const ApiFailure('SOURCE_CLOSED', 'Reprodução encerrada.');
       }
       final raw = value?['data'];
+      if ([401, 403, 451].contains(value?['status'])) {
+        throw const ApiFailure(
+          'SOURCE_ACCESS',
+          'A fonte recusou o acesso ao arquivo de vídeo. Tente abrir o episódio novamente.',
+        );
+      }
+      if ([404, 410].contains(value?['status'])) {
+        throw const ApiFailure(
+          'SOURCE_NOT_FOUND',
+          'O arquivo deste episódio não está disponível na fonte.',
+        );
+      }
       if (value == null ||
           ![200, 206, 416].contains(value['status']) ||
           range != null && ![206, 416].contains(value['status']) ||
@@ -431,6 +500,7 @@ class HostedSource {
         return;
       }
       final id = request.uri.pathSegments.last, item = _resources[id]!;
+      await _ensureSize(id);
       response.headers.set('Cache-Control', 'private, no-store');
       response.headers.set('X-Content-Type-Options', 'nosniff');
       if (item.size != null) {
