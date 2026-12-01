@@ -1,0 +1,39 @@
+import Foundation
+
+@main
+struct HostedPreparationChecks {
+  static func main() {
+    var checks = 0
+    func check(_ condition: Bool, _ message: String) {
+      precondition(condition, message)
+      checks += 1
+    }
+
+    var budget = HostedPreparationBudget()
+    budget.restart(now: 100)
+    check(budget.remaining(now: 130) == 210, "Active source loading counts toward the deadline")
+    budget.pause(now: 130)
+    check(budget.remaining(now: 2000) == 210, "The visible verification must not expire while the person is waiting")
+    budget.pause(now: 2000)
+    check(budget.resume(now: 2000) == 210, "Repeated presentation must preserve the remaining preparation time")
+    check(budget.remaining(now: 2010) == 200, "Returning to the player resumes the preparation deadline")
+    budget.pause(now: 2010)
+    check(budget.resume(now: 5000) == 200, "A second visit to the source also pauses the deadline")
+    check(budget.remaining(now: 5300) == 0, "The player still has a bounded deadline outside the visible source")
+    check(budget.resume(now: 5300) == 0, "Returning after exhaustion does not invent more preparation time")
+    budget.restart(now: 5400)
+    check(budget.remaining(now: 5400) == 240, "A validated or explicitly reloaded document starts a new preparation phase")
+    budget.pause(now: 5400)
+    check(budget.remaining(now: 9000) == 240, "Reloading within the verification page keeps the new deadline paused")
+
+    for address in ["about:blank", "about:srcdoc"] {
+      let url = URL(string: address)!
+      check(HostedDocumentPolicy.allowsLocalFrame(url, mainFrame: false), "Required widget child document must load: \(address)")
+      check(!HostedDocumentPolicy.allowsLocalFrame(url, mainFrame: true), "A widget may not replace the app shell with \(address)")
+    }
+    for address in ["javascript:alert(1)", "data:text/html,example", "file:///tmp/example", "https://foreign.example/", "about:settings"] {
+      check(!HostedDocumentPolicy.allowsLocalFrame(URL(string: address)!, mainFrame: false), "Local frame support must not authorize other destinations")
+    }
+    print("Hosted iOS checks passed: \(checks)")
+  }
+}

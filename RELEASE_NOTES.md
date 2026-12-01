@@ -1,3 +1,9 @@
-Build 30: corrige o espaçamento do texto “Opções” abaixo do ícone de reiniciar no player. O texto passa a ter respiro e espaço próprio, sem sobrepor o ícone. Voltar, reiniciar e próximo episódio mantêm o alinhamento, e as ações de reiniciar e abrir opções continuam independentes.
+Build 31 · iOS: corrige a integração da página de confirmação da SuperFlix.
 
-Inclui a splash, os ícones e os ajustes de interface da build 29. IPA ARM64 sem assinatura para reassinar no SideStore. APK Android com o catálogo completo.
+A página visível da fonte pausa o prazo de preparação também quando é aberta pelo botão “Ver página da fonte”. Ao voltar, o prazo restante é retomado. A navegação aceita about:blank e about:srcdoc somente nos documentos filhos do widget, preservando as restrições do documento principal. Um botão nativo permite recarregar a página sem trocar o WebView ou apagar os dados da sessão; o endereço incorporado é reconstruído para que o recarregamento mantenha a fonte.
+
+Não resolve nem clica em verificações humanas. Sereias e As Telefonistas precisam de nova conferência no iPhone real após a confirmação oficial da fonte. Esta versão não certifica a liberação por parte do provedor.
+
+Inclui a interface e a splash da build 30. IPA ARM64 sem assinatura para reassinar no SideStore.
+
+Referência de compatibilidade: https://developers.cloudflare.com/turnstile/get-started/mobile-implementation/

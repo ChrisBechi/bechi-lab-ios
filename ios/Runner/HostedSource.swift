@@ -9,6 +9,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   private var target: [String: Any] = [:]
   private var pending: FlutterResult?
   private var timeout: DispatchWorkItem?
+  private var preparationBudget = HostedPreparationBudget()
   private var awaitingSourceResponse: String?
   private var verification: UINavigationController?
   private var channel: FlutterMethodChannel?
@@ -50,14 +51,14 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       pending?(FlutterError(code: "SOURCE_REPLACED", message: "A solicitação da fonte mudou.", details: nil))
       pending = result; target = config; frames.removeAll(); timeout?.cancel(); startedAt = Date()
       diagnostic("prepare")
-      let work = DispatchWorkItem { [weak self] in self?.finishFailure("SOURCE_TIMEOUT") }
-      timeout = work; DispatchQueue.main.asyncAfter(deadline: .now() + 240, execute: work)
+      resumePreparationTimeout(reset: true)
       if web == nil {
         let controller = WKUserContentController(); controller.add(self, name: "bechiHosted")
         let configuration = WKWebViewConfiguration(); configuration.userContentController = controller
         // C7's own Service Worker supplies its media ranges. WebKit enables
         // workers and script messaging only for the declared app-bound sites.
         configuration.limitsNavigationsToAppBoundDomains = true
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.websiteDataStore = .default(); configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.allowsInlineMediaPlayback = true; configuration.mediaTypesRequiringUserActionForPlayback = []
         let view = WKWebView(frame: .zero, configuration: configuration)
@@ -78,12 +79,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
             self.finishFailure("SOURCE_NO_RESPONSE")
           }
         }
-        var shell = URLComponents(string: origin + "/native-source-shell.html")!
-        // A different episode must create a document, not only change the
-        // fragment of the previous shell and retain its old source frame.
-        shell.queryItems = [URLQueryItem(name: "request", value: epoch)]
-        shell.fragment = root
-        view.load(URLRequest(url: shell.url!))
+        loadSourceShell()
       }
     case "showSource":
       guard let args = call.arguments as? [String: Any], args["epoch"] as? String == target["epoch"] as? String,
@@ -148,6 +144,41 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     info["elapsed_ms"] = Int(Date().timeIntervalSince(startedAt) * 1000)
     channel?.invokeMethod("diagnostic", arguments: info)
   }
+  private func resumePreparationTimeout(reset: Bool = false) {
+    timeout?.cancel(); timeout = nil
+    let now = ProcessInfo.processInfo.systemUptime
+    if reset { preparationBudget.restart(now: now) }
+    guard pending != nil, verification == nil, let epoch = target["epoch"] as? String else { return }
+    let remaining = preparationBudget.resume(now: now)
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.pending != nil,
+            self.target["epoch"] as? String == epoch, self.verification == nil else { return }
+      self.finishFailure("SOURCE_TIMEOUT")
+    }
+    timeout = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
+  }
+  private func pausePreparationTimeout() {
+    preparationBudget.pause(now: ProcessInfo.processInfo.systemUptime)
+    timeout?.cancel(); timeout = nil
+  }
+  private func loadSourceShell() {
+    guard let root = target["root"] as? String, let epoch = target["epoch"] as? String else { return }
+    var shell = URLComponents(string: origin + "/native-source-shell.html")!
+    // Rebuild the fragment: the shell removes it from its address after loading.
+    // A plain reload would otherwise lose the embedded provider document.
+    shell.queryItems = [URLQueryItem(name: "request", value: epoch)]
+    shell.fragment = root
+    web?.load(URLRequest(url: shell.url!))
+  }
+  private func reloadVisibleSource() {
+    guard verification != nil, pending != nil else { return }
+    frames.removeAll(); sourceValidated = false; awaitingSourceResponse = nil
+    preparationBudget.restart(now: ProcessInfo.processInfo.systemUptime)
+    pausePreparationTimeout()
+    diagnostic("source_reloaded")
+    loadSourceShell()
+  }
   private func attachHidden() {
     guard verification == nil else { return }
     guard let view = web, let root = rootController(), let parent = root.view.superview else {
@@ -160,18 +191,24 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   private func showVerification(manual: Bool = false) {
     guard verification == nil, pending != nil, let view = web, let root = rootController() else { return }
     awaitingSourceResponse = nil
+    pausePreparationTimeout()
+    view.isUserInteractionEnabled = true
     diagnostic(manual ? "source_opened_by_user" : "human")
     if !manual {
       channel?.invokeMethod("phase", arguments: ["epoch": target["epoch"] ?? "", "phase": "human"])
-      timeout?.cancel(); timeout = nil
     }
     for frame in frames.values {
       view.callAsyncJavaScript("if (document.documentElement) document.documentElement.style.visibility = 'visible'", arguments: [:], in: frame, in: .page) { _ in }
     }
-    let screen = HostedVerificationController(web: view, manual: manual) { [weak self] in
-      if manual { self?.dismissVerification() }
-      else { self?.finishFailure("VERIFICATION_CANCELLED") }
-    }
+    let screen = HostedVerificationController(web: view, manual: manual, reload: { [weak self] in
+      self?.reloadVisibleSource()
+    }, cancel: { [weak self] in
+      guard let self = self else { return }
+      if manual {
+        self.dismissVerification()
+        self.resumePreparationTimeout()
+      } else { self.finishFailure("VERIFICATION_CANCELLED") }
+    })
     let navigation = UINavigationController(rootViewController: screen); navigation.modalPresentationStyle = .fullScreen
     navigation.isModalInPresentation = true; verification = navigation
     var presenter = root; while let current = presenter.presentedViewController { presenter = current }
@@ -215,7 +252,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       sourceValidated = true
       diagnostic("validated")
       dismissVerification(); channel?.invokeMethod("phase", arguments: ["epoch": epoch, "phase": "episode"])
-      if pending != nil && timeout == nil { let work = DispatchWorkItem { [weak self] in self?.finishFailure("SOURCE_TIMEOUT") }; timeout = work; DispatchQueue.main.asyncAfter(deadline: .now() + 240, execute: work) }
+      if pending != nil && timeout == nil { resumePreparationTimeout(reset: true) }
       return
     }
     if type == "failure", let code = data["code"] as? String, code.range(of: "^SOURCE_[A-Z_]+$", options: .regularExpression) != nil { finishFailure(code); return }
@@ -230,7 +267,9 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
 
   func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard navigationAction.targetFrame != nil, let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-    if url.absoluteString == "about:blank" { decisionHandler(.allow); return }
+    if HostedDocumentPolicy.allowsLocalFrame(url, mainFrame: navigationAction.targetFrame?.isMainFrame == true) {
+      decisionHandler(.allow); return
+    }
     guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil, let host = url.host else { decisionHandler(.cancel); return }
     if navigationAction.targetFrame?.isMainFrame == true {
       let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
@@ -294,13 +333,16 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
 
 @available(iOS 14.0, *)
 private final class HostedVerificationController: UIViewController {
-  let web: WKWebView; let manual: Bool; let cancel: () -> Void
-  init(web: WKWebView, manual: Bool, cancel: @escaping () -> Void) { self.web = web; self.manual = manual; self.cancel = cancel; super.init(nibName: nil, bundle: nil) }
+  let web: WKWebView; let manual: Bool; let reload: () -> Void; let cancel: () -> Void
+  init(web: WKWebView, manual: Bool, reload: @escaping () -> Void, cancel: @escaping () -> Void) { self.web = web; self.manual = manual; self.reload = reload; self.cancel = cancel; super.init(nibName: nil, bundle: nil) }
   required init?(coder: NSCoder) { fatalError("Unsupported") }
   override func viewDidLoad() {
     super.viewDidLoad(); title = manual ? "Página da fonte" : "Confirmação da fonte"; view.backgroundColor = .black
     navigationItem.leftBarButtonItem = UIBarButtonItem(title: manual ? "Voltar" : "Cancelar", style: .plain, target: self, action: #selector(close))
+    navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(refresh))
+    navigationItem.rightBarButtonItem?.accessibilityLabel = "Recarregar página da fonte"
     web.removeFromSuperview(); web.isUserInteractionEnabled = true; web.frame = view.bounds; web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(web)
   }
   @objc private func close() { cancel() }
+  @objc private func refresh() { reload() }
 }

@@ -48,6 +48,10 @@ jobs:
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           export DEVELOPER_DIR
           xcrun --sdk iphoneos --show-sdk-version
+      - name: Verify source verification deadlines and local widget documents
+        run: |
+          swiftc ios/Runner/HostedPreparation.swift ci/hosted-preparation-tests.swift -o "$RUNNER_TEMP/hosted-preparation-tests"
+          "$RUNNER_TEMP/hosted-preparation-tests"
       - name: Install official Flutter SDK with verified checksum
         shell: bash
         run: |
