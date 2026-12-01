@@ -55,6 +55,9 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       if web == nil {
         let controller = WKUserContentController(); controller.add(self, name: "bechiHosted")
         let configuration = WKWebViewConfiguration(); configuration.userContentController = controller
+        // C7's own Service Worker supplies its media ranges. WebKit enables
+        // workers and script messaging only for the declared app-bound sites.
+        configuration.limitsNavigationsToAppBoundDomains = true
         configuration.websiteDataStore = .default(); configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.allowsInlineMediaPlayback = true; configuration.mediaTypesRequiringUserActionForPlayback = []
         let view = WKWebView(frame: .zero, configuration: configuration)
@@ -191,6 +194,9 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     awaitingSourceResponse = nil
     if type == "human" { showVerification(); return }
     if let key = data["document"] as? String, key.count < 100 { frames[key] = message.frameInfo }
+    if type == "loader" {
+      diagnostic("loader", ["supported": data["supported"] as? Bool ?? false, "controlled": data["controlled"] as? Bool ?? false]); return
+    }
     if type == "loaded" {
       diagnostic("document_loaded", ["scope": root ? "root" : "player"])
       if root {

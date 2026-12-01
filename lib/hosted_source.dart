@@ -90,6 +90,8 @@ class HostedSource {
           'O arquivo de vídeo demorou a responder. Tente novamente.',
         'SOURCE_READ_CONTEXT' =>
           'A página da fonte foi atualizada durante a abertura. Tente novamente.',
+        'SOURCE_LOADER' =>
+          'O carregador de vídeo desta fonte não está disponível no aparelho.',
         'SOURCE_NO_RESPONSE' =>
           'A página de reprodução não respondeu no iPhone em 45 segundos. Verifique a conexão e tente novamente.',
         _ => 'A fonte não concluiu a preparação. Tente novamente.',

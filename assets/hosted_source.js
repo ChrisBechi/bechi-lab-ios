@@ -6,8 +6,7 @@
   const doc = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const providerAddresses = new Map();
   const providerResources = new Map();
-  let warming = '';
-  function c7Player() { const box = document.querySelector('.jwplayer[id]'); return box && typeof window.jwplayer === 'function' ? window.jwplayer(box.id) : null; }
+  let loaderReported = false;
   let target = window.__bechiHostedTarget, busy = false, prepared = '', sent = '', human = false, failed = false, announced = false;
   const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   function post(type, extra = {}) {
@@ -85,7 +84,7 @@
       } catch (error) { if (target.epoch === requested.epoch) { failed = true; post('failure', {code: /^SOURCE_[A-Z_]+$/.test(error.message) ? error.message : 'SOURCE_PREPARATION'}); } }
       finally { if (target.epoch === requested.epoch) busy = false; }
     }
-    if (!playerPage() || sent === target.epoch) return;
+    if (!playerPage() || sent === target.epoch || failed) return;
     const box = document.querySelector('.jwplayer[id]'), p = box && typeof window.jwplayer === 'function' && window.jwplayer(box.id);
     if (!p) return;
     const config = p.getConfig?.() || {}, item = p.getPlaylistItem?.() || {}, name = config.title || document.title;
@@ -94,6 +93,14 @@
     if (!matches) return;
     const rows = (item.sources?.length ? item.sources : item.file ? [{file: item.file, type: 'hls'}] : config.sources || []).filter(v => allowedMedia(v.file));
     if (!rows.length) return;
+    if (target.kind === 'c7') {
+      // The official worker delivers the media bytes. A source URL alone is
+      // not ready for native range reads until that worker controls this page.
+      const worker = navigator.serviceWorker;
+      if (!loaderReported) { loaderReported = true; post('loader', {supported: !!worker, controlled: !!worker?.controller}); }
+      if (!worker) { failed = true; post('failure', {code: 'SOURCE_LOADER'}); return; }
+      if (!worker.controller) return;
+    }
     protect(); p.pause?.(true); p.setMute?.(true);
     // Use the provider's public ad API. No episode seeking or forged ad grant.
     if (typeof p.skipAdBreak === 'function') setTimeout(() => { try { p.skipAdBreak(); } catch {} }, 0);
@@ -108,7 +115,7 @@
     }).sort((a, b) => b.height - a.height);
     sent = target.epoch; post('ready', {url: variants[0].url, variants, title: name, format: target.kind === 'c7' || variants[0].type === 'mp4' ? 'mp4' : 'hls'});
   }
-  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = warming = ''; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
+  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; loaderReported = false; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
   window.__bechiReadHosted = async (url, range, binary = false, resource = null) => {
     if (!playerPage() || !allowedMedia(url) || sent !== target.epoch || range && !/^bytes=\d+-\d*$/.test(range)) throw Error('SOURCE_READ_CONTEXT');
     if (resource != null && (!/^media-[0-9]{1,2}$/.test(resource) || !providerResources.has(resource))) throw Error('SOURCE_READ_CONTEXT');
@@ -116,12 +123,6 @@
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
     try {
       const response = await fetch(original, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
-      if (response.status === 404 && target.kind === 'c7' && range === 'bytes=0-4095' && warming !== target.epoch) {
-        // Metadata alone does not establish that the provider's media loader
-        // has started. Let its own player initialize normally, without sound.
-        const player = c7Player();
-        if (typeof player?.play === 'function') { warming = target.epoch; player.setMute?.(true); player.play(); }
-      }
       if (![200, 206, 416].includes(response.status)) { await response.body?.cancel().catch(() => {}); return {status: response.status,
         provider_registered: providerAddresses.has(url), provider_metadata: (providerAddresses.get(url) || '').includes('#'),
         native_fetch: /\[native code\]/.test(String(window.fetch)),
@@ -129,7 +130,6 @@
       const reader = response.body?.getReader(), chunks = []; let length = 0;
       if (reader) try { for (;;) { const part = await reader.read(); if (part.done) break; if ((length += part.value.length) > 16777216) throw Error('SOURCE_SIZE'); chunks.push(part.value); } } finally { await reader.cancel(); }
       const bytes = new Uint8Array(length); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-      if (warming === target.epoch) { c7Player()?.pause?.(true); warming = ''; }
       if (binary) return {status: response.status, type: response.headers.get('content-type'), range: response.headers.get('content-range'), data: bytes.buffer};
       let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
       return {status: response.status, type: response.headers.get('content-type'), range: response.headers.get('content-range'), data: btoa(text)};

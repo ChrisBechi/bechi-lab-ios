@@ -26,6 +26,15 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>bechi-flix.137-131-229-110.sslip.io</string>
+		<string>abyssplayer.com</string>
+		<string>superflixapi.boats</string>
+		<string>xn--tckasiu6cvova0eb5fua2449g98vg.best</string>
+		<string>xn--80adalaab0boiodbce7addhh.delivery</string>
+		<string>challenges.cloudflare.com</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

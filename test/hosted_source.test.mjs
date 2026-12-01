@@ -4,8 +4,8 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
 const script=await readFile(new URL('../assets/hosted_source.js',import.meta.url),'utf8');
-function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,movie=false,title,readFetch}={}){
- const messages=[],opens=[],requests=[],clicks=[],handlers=new Map();let played=false;
+function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,movie=false,title,readFetch,workerSupported=true,workerControlled=true}={}){
+ const messages=[],opens=[],requests=[],clicks=[],handlers=new Map();let played=false, poll;
  const target={kind,movie,epoch:'own-test-epoch',root:movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992',url:kind==='c7'?'https://abyssplayer.com/iwBlab3Rj':movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992/1/1',expectedTitle:'Sereias',season:1,episode:1};
  const document={title:title??(kind==='c7'?'Berlim T01_EP-01_Dublado_1080p.mp4':'Sereias'),querySelector(selector){if(selector==='.jwplayer[id]'&&(kind==='c7'||host!=='superflixapi.boats'))return{id:'video'};if(checkbox&&selector.includes('checkbox'))return{getClientRects:()=>[{}],click:()=>clicks.push(true)};return null;},querySelectorAll:()=>[],addEventListener:()=>{}};
  const window={__bechiHostedTarget:target,webkit:{messageHandlers:{bechiHosted:{postMessage:m=>messages.push(m)}}},ALL_EPISODES:{1:[{ID:123,epi_num:1}]},fetchBootstrapOptions:(id,done)=>done([{ID:90,type:'1',is_fake:true},{ID:91,type:'2'},{ID:92,type:'1'}]),requirePageTokenClient:()=> 'normal-page-fixture',sfEdgeHeaders:()=>({'X-Own-Page':'fixture'}),API_URL_SOURCE:'/player/source',CSRF_TOKEN:'page-csrf-fixture',renderEpisodes:()=>{},closePlayer:()=>{},openIframe:(...args)=>opens.push(args),jwplayer:()=>({getConfig:()=>({title:'Sereias 1x1'}),getPlaylistItem:()=>({sources:[{file:media,label:'1080p',type:kind==='c7'?'mp4':'hls'}]}),pause:()=>{},setMute:()=>{}})};
@@ -13,8 +13,9 @@ function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',pr
  window.jwplayer=()=>({...playerFactory(),play:()=>{played=true;}});
  window.addEventListener=(name,callback)=>handlers.set(name,callback);
  if(movie)window.CURRENT_EPISODE={ID:456};
- const context={window,document,location:{hostname:host,origin:'https://'+host,pathname:path},crypto:webcrypto,URL,URLSearchParams,AbortSignal,AbortController,Uint8Array,btoa,clearTimeout,setInterval:()=>1,setTimeout:(fn,ms)=>ms===0?setTimeout(fn,0):setTimeout(fn,Math.min(ms,100)),fetch:async(url,options)=>{requests.push({url,options});if(readFetch&&url!=='/player/source')return readFetch(url,options,{played});return Response.json({data:{video_url:principal,fireplayer_ad_control:{normal:true}}});}};
- vm.runInNewContext(script,context);return{messages,opens,requests,clicks,window,message:value=>handlers.get('message')?.(value)};
+ const navigator=workerSupported?{serviceWorker:{controller:workerControlled?{}:null}}:{};
+ const context={window,document,navigator,location:{hostname:host,origin:'https://'+host,pathname:path},crypto:webcrypto,URL,URLSearchParams,AbortSignal,AbortController,Uint8Array,btoa,clearTimeout,setInterval:fn=>{poll=fn;return 1;},setTimeout:(fn,ms)=>ms===0?setTimeout(fn,0):setTimeout(fn,Math.min(ms,100)),fetch:async(url,options)=>{requests.push({url,options});if(readFetch&&url!=='/player/source')return readFetch(url,options,{played});return Response.json({data:{video_url:principal,fireplayer_ad_control:{normal:true}}});}};
+ vm.runInNewContext(script,context);return{messages,opens,requests,clicks,window,navigator,poll:()=>poll(),message:value=>handlers.get('message')?.(value)};
 }
 test('SuperFlix selects principal with the real page APIs without opening a chooser',async()=>{
  const r=run();await new Promise(resolve=>setTimeout(resolve,20));
@@ -79,13 +80,23 @@ test('expired documents and HTTP denial remain distinct from temporary read fail
  await assert.rejects(r.window.__bechiReadHosted(ready.url,'bytes=0-4095'),/SOURCE_READ_CONTEXT/);
 });
 
-test('C7 initializes its own media loader when metadata precedes the available video bytes',async()=>{
- const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',media:'https://media.example/own.mp4',readFetch:async(url,options,{played})=>played?new Response(new Uint8Array([1,2,3]),{status:206,headers:{'Content-Type':'video/mp4','Content-Range':'bytes 0-2/100'}}):new Response(null,{status:404})});
- await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');
- assert.equal((await r.window.__bechiReadHosted(ready.url,'bytes=0-4095')).status,404);
- const next=await r.window.__bechiReadHosted(ready.url,'bytes=0-4095');assert.equal(next.status,206);assert.equal(atob(next.data).length,3);
- assert.equal(r.clicks.length,0);
+test('C7 waits for the official service worker before exposing a video to native reads',async()=>{
+ const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',workerControlled:false});
+ await new Promise(resolve=>setTimeout(resolve,20));
+ assert(!r.messages.some(m=>m.type==='ready'));assert.equal(r.requests.length,0);
+ const loader=r.messages.find(m=>m.type==='loader');assert.equal(loader.supported,true);assert.equal(loader.controlled,false);
+ r.navigator.serviceWorker.controller={};r.poll();
+ await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(r.messages.filter(m=>m.type==='ready').length,1);assert.equal(r.clicks.length,0);
 });
+
+test('C7 reports a missing provider loader instead of attempting an invalid media read',async()=>{
+ const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',workerSupported:false});
+ await new Promise(resolve=>setTimeout(resolve,20));
+ assert(!r.messages.some(m=>m.type==='ready'));
+ assert(r.messages.some(m=>m.type==='failure'&&m.code==='SOURCE_LOADER'));assert.equal(r.requests.length,0);
+});
+
 test('a synthetic human checkbox is observed and never clicked by the adapter',async()=>{
  const r=run({host:'challenges.cloudflare.com',path:'/own-fixture',checkbox:true});await new Promise(resolve=>setTimeout(resolve,20));assert(r.messages.some(m=>m.type==='human'));assert.equal(r.clicks.length,0);assert.equal(r.requests.length,0);
 });

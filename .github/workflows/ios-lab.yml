@@ -121,13 +121,13 @@ jobs:
           BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
           BECHI_PROVIDER_GROUP: ${{ inputs.provider_group }}
         run: python3 ci/native_test.py --providers
-      - name: Verify C7 through the published API after the isolated transport check
+      - name: Verify C7 and SuperFlix through the published API after the isolated transport check
         if: ${{ !cancelled() && inputs.providers && inputs.provider_group == 'c7-transport' && steps.simulator.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: 14
+        timeout-minutes: 25
         env:
           BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
-          BECHI_PROVIDER_GROUP: c7
+          BECHI_PROVIDER_GROUP: hosted
         run: |
           if test -d native-diagnostics/providers; then mv native-diagnostics/providers native-diagnostics/c7-transport; fi
           python3 ci/native_test.py --providers
@@ -136,6 +136,17 @@ jobs:
         with:
           name: Native-test-diagnostics
           path: native-diagnostics/
+      - name: Require passing provider reports
+        if: ${{ !cancelled() && inputs.providers }}
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          reports=list(pathlib.Path('native-diagnostics').glob('*/results.json'))
+          assert reports, 'No native provider report was produced.'
+          for path in reports:
+              report=json.loads(path.read_text())
+              assert report['exit']==0 and report['results'] and all(row.get('passed') is True for row in report['results']), f'Native test failed: {path}'
+          PY
       - name: Publish test download
         if: inputs.publish
         env:
