@@ -68,6 +68,23 @@ void main() {
           'passed': false,
           'stage': 'prepare',
         };
+        final nativeErrors = <String>[];
+        final logSubscription = player.stream.log.listen((event) {
+          if (!['error', 'fatal'].contains(event.level)) return;
+          if (nativeErrors.length >= 16) nativeErrors.removeAt(0);
+          nativeErrors.add(
+            '${event.prefix}: ${event.text}'
+                .replaceAll(RegExp(r'https?://\S+'), '[media]')
+                .replaceAllMapped(
+                  RegExp(
+                    r'([?&](?:sig|token|exp)=)[^&#\s)]+',
+                    caseSensitive: false,
+                  ),
+                  (match) => '${match[1]}[redacted]',
+                )
+                .trim(),
+          );
+        });
         try {
           final configured = await tester.runAsync(() async {
             await prepareDiagnosticPlayer(player);
@@ -78,6 +95,11 @@ void main() {
             true,
             reason: 'The native test environment must initialize.',
           );
+          final engine = player.platform as NativePlayer;
+          outcome['ffmpeg_version'] = await engine.getProperty(
+            'ffmpeg-version',
+          );
+          outcome['mpv_version'] = await engine.getProperty('mpv-version');
           expect(
             await tester.runAsync(api.restore),
             true,
@@ -256,6 +278,8 @@ void main() {
           }
           if (!playerOwnedByPage) await player.dispose();
           api.dispose();
+          await logSubscription.cancel();
+          outcome['native_errors'] = nativeErrors;
           binding.reportData ??= {};
           binding.reportData![source.id] = outcome;
           // The integration runner emits this structured, non-sensitive summary.
