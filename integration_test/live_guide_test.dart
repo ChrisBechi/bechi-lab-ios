@@ -101,6 +101,8 @@ void main() {
                 state.error,
                 isA<ApiFailure>().having((e) => e.code, 'code', expectedError),
               );
+              // The async resolver can update State between Flutter frames.
+              await tester.pump();
               expect(
                 find.text((state.error as ApiFailure).message),
                 findsOneWidget,
