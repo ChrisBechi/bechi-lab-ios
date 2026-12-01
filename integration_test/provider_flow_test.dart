@@ -49,10 +49,27 @@ void main() {
   MediaKit.ensureInitialized();
   const requested = String.fromEnvironment('BECHI_PROVIDER_CASES');
   final wanted = requested.isEmpty ? <String>{} : requested.split('|').toSet();
-  if (wanted.any((id) => !sourceCases.any((source) => source.id == id))) {
+  const cases = [
+    ...sourceCases,
+    SourceCase(
+      'rede-live-sportv-embed',
+      'Embed Canais',
+      'SporTV',
+      'live',
+      liveId: 'rede-canais-sportv',
+    ),
+    SourceCase(
+      'rede-live-premiere-embed',
+      'Embed Canais',
+      'Premiere',
+      'live',
+      liveId: 'rede-canais-premiereclubes',
+    ),
+  ];
+  if (wanted.any((id) => !cases.any((source) => source.id == id))) {
     throw StateError('Unknown native provider diagnostic case.');
   }
-  final selectedCases = sourceCases
+  final selectedCases = cases
       .where((source) => wanted.isEmpty || wanted.contains(source.id))
       .toList();
   for (final source in selectedCases) {
@@ -95,11 +112,6 @@ void main() {
             true,
             reason: 'The native test environment must initialize.',
           );
-          final engine = player.platform as NativePlayer;
-          outcome['ffmpeg_version'] = await engine.getProperty(
-            'ffmpeg-version',
-          );
-          outcome['mpv_version'] = await engine.getProperty('mpv-version');
           expect(
             await tester.runAsync(api.restore),
             true,
@@ -161,6 +173,17 @@ void main() {
           );
           final native = player.platform as NativePlayer;
           final audioOutput = await native.getProperty('current-ao');
+          await tester.runAsync(() async {
+            for (final key in ['ffmpeg-version', 'mpv-version']) {
+              try {
+                outcome[key.replaceAll('-', '_')] = await native
+                    .getProperty(key)
+                    .timeout(const Duration(seconds: 2));
+              } catch (_) {
+                outcome[key.replaceAll('-', '_')] = 'unavailable';
+              }
+            }
+          });
           expect(audioOutput, simulatorDecoderOnly ? 'null' : isNot('null'));
           outcome.addAll({
             'engine': 'native libmpv',
