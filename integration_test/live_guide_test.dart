@@ -18,6 +18,8 @@ void main() {
     testWidgets(
       '$family: guide preview, source selection and full player',
       (tester) async {
+        final semantics = tester.ensureSemantics();
+        addTearDown(semantics.dispose);
         final api = BechiApi(store: TemporaryStore());
         final allocated = <Player>[];
         final owned = <Player>{};
