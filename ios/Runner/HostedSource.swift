@@ -79,6 +79,9 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
           }
         }
         var shell = URLComponents(string: origin + "/native-source-shell.html")!
+        // A different episode must create a document, not only change the
+        // fragment of the previous shell and retain its old source frame.
+        shell.queryItems = [URLQueryItem(name: "request", value: epoch)]
         shell.fragment = root
         view.load(URLRequest(url: shell.url!))
       }
@@ -230,7 +233,9 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     if url.absoluteString == "about:blank" { decisionHandler(.allow); return }
     guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil, let host = url.host else { decisionHandler(.cancel); return }
     if navigationAction.targetFrame?.isMainFrame == true {
-      let shell = host == URL(string: origin)?.host && url.path == "/native-source-shell.html" && url.query == nil
+      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+      let ownRequest = items?.count == 1 && items?.first?.name == "request" && items?.first?.value == target["epoch"] as? String
+      let shell = host == URL(string: origin)?.host && url.path == "/native-source-shell.html" && (url.query == nil || ownRequest)
       decisionHandler(shell ? .allow : .cancel)
       return
     }

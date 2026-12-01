@@ -618,10 +618,13 @@ class HostedSource {
         response.write('A fonte não entregou o vídeo.');
         await response.close();
       } catch (_) {
-        response
-            .detachSocket()
-            .then((socket) => socket.destroy())
-            .catchError((_) {});
+        try {
+          final socket = await response.detachSocket();
+          socket.destroy();
+        } catch (_) {
+          // The native player can already have closed this response while
+          // changing episodes. There is no remaining socket to terminate.
+        }
       }
     }
   }

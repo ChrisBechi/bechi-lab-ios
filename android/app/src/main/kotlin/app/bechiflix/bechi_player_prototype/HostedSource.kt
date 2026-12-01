@@ -180,7 +180,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
 
     private fun loadShell() {
         val root = target.optString("root")
-        web?.loadUrl(Uri.parse("$origin/native-source-shell.html").buildUpon().fragment(root).build().toString())
+        web?.loadUrl(Uri.parse("$origin/native-source-shell.html").buildUpon().appendQueryParameter("request", target.optString("epoch")).fragment(root).build().toString())
     }
 
     private fun allowedNavigation(uri: Uri, main: Boolean): Boolean {
@@ -188,7 +188,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1) return false
         val host = uri.host ?: return false
         val path = uri.path ?: return false
-        if (main) return host == URI(origin).host && path == "/native-source-shell.html" && uri.query == null
+        if (main) return host == URI(origin).host && path == "/native-source-shell.html" && (uri.query == null || uri.query == "request=" + target.optString("epoch"))
         return host == "challenges.cloudflare.com" ||
             host == "superflixapi.boats" && (path.startsWith("/serie/") || path.startsWith("/filme/") || path.startsWith("/player/redirect") || path.startsWith("/cdn-cgi/")) ||
             host in players && Regex("^/video/[a-f0-9]{32}$").matches(path) ||

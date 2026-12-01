@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -7,6 +8,57 @@ import 'package:bechi_player_prototype/hosted_source.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 
 void main() {
+  test(
+    'closing during a pending range does not leak a late socket error',
+    () async {
+      const total = 4 * 1024 * 1024;
+      final pendingRead = Completer<Map<String, dynamic>>();
+      final readStarted = Completer<void>();
+      final source = HostedSource(
+        readRetryDelay: Duration.zero,
+        publicAddress: (_) async => true,
+        invoke: (method, args) async {
+          if (method == 'close') return {};
+          final match = RegExp(
+            r'bytes=(\d+)-(\d+)',
+          ).firstMatch(args!['range'] as String)!;
+          final start = int.parse(match[1]!), end = int.parse(match[2]!);
+          if (start > 0) {
+            readStarted.complete();
+            return pendingRead.future;
+          }
+          return {
+            'status': 206,
+            'type': 'video/mp4',
+            'range': 'bytes $start-$end/$total',
+            'data': Uint8List(end - start + 1),
+          };
+        },
+      );
+      final client = HttpClient();
+      try {
+        final media = await source.attach({
+          'frame': 'own',
+          'format': 'mp4',
+          'variants': [
+            {'url': 'https://media.example/own.mp4', 'height': 1080},
+          ],
+        });
+        final response = await (await client.getUrl(media.url)).close();
+        response.listen((_) {}, onError: (_) {});
+        await readStarted.future.timeout(const Duration(seconds: 2));
+        client.close(force: true);
+        await source.close();
+        pendingRead.completeError(
+          const ApiFailure('SOURCE_READ', 'Own late failure'),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      } finally {
+        client.close(force: true);
+        await source.close();
+      }
+    },
+  );
   test(
     'best quality starts without probing lower variants, which are prepared only when selected',
     () async {
