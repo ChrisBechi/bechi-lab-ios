@@ -17,9 +17,11 @@ class SourceCase {
     this.programs = const [],
     this.asset,
     this.preferredStreamId,
+    this.sourceOptionId,
   });
   final String id, name, example, sourceType;
   final String? slug, liveId, asset, preferredStreamId;
+  final String? sourceOptionId;
   final int season, episode;
   final bool isEvent;
   final List<LiveFeed> liveFeeds;

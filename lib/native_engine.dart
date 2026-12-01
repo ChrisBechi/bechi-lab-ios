@@ -87,4 +87,7 @@ Future<void> configureNativeEngine(Player player) async {
   await native.setProperty('hls-bitrate', 'max');
   await native.setProperty('network-timeout', '60');
   await native.setProperty('alang', 'pt,por,pt-BR,pt-PT');
+  // Embedded tracks marked default must also start off. The menu can enable one.
+  await native.setProperty('sid', 'no');
+  await native.setProperty('secondary-sid', 'no');
 }

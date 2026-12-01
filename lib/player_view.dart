@@ -53,12 +53,15 @@ class NativePlayerPage extends StatefulWidget {
     required this.source,
     this.player,
     this.onTuned,
+    this.preparedSession,
   });
   final BechiApi api;
   final SourceCase source;
   // Tests can supply a real native engine; this route owns its lifecycle.
   final Player? player;
   final ValueChanged<LiveFeed>? onTuned;
+  // Ownership is transferred by the details route; it must not close this session.
+  final NativeSourceSession? preparedSession;
   @override
   State<NativePlayerPage> createState() => NativePlayerPageState();
 }
@@ -98,17 +101,20 @@ class NativePlayerPageState extends State<NativePlayerPage>
       enableHardwareAcceleration: true,
     ),
   );
-  late final NativeSourceSession session = NativeSourceSession(
-    widget.api,
-    widget.source,
-    onTorrentStatus: (value) {
-      if (mounted && !closing) setState(() => torrentStatus = value);
-    },
-    onStatus: (message) {
-      if (mounted) setState(() => status = message);
-    },
-  );
+  late final NativeSourceSession session =
+      widget.preparedSession ??
+      NativeSourceSession(
+        widget.api,
+        widget.source,
+        onTorrentStatus: (value) {
+          if (mounted && !closing) setState(() => torrentStatus = value);
+        },
+        onStatus: (message) {
+          if (mounted) setState(() => status = message);
+        },
+      );
   final List<StreamSubscription<dynamic>> subscriptions = [];
+  bool _preparedConsumed = false;
   NativePlayback? playback;
   String status = 'Preparando reprodução…', quality = 'Automática';
   String? error;
@@ -142,6 +148,13 @@ class NativePlayerPageState extends State<NativePlayerPage>
   @override
   void initState() {
     super.initState();
+    session.onStatus = (message) {
+      if (mounted && !closing) setState(() => status = message);
+    };
+    session.onTorrentStatus = (value) {
+      if (mounted && !closing) setState(() => torrentStatus = value);
+    };
+    torrentStatus = session.torrentStatus;
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !closing) unawaited(_setFullscreen(true));
@@ -207,16 +220,6 @@ class NativePlayerPageState extends State<NativePlayerPage>
             unawaited(player.setAudioTrack(preferred));
           }
         }
-        if (subtitleSelection == null) {
-          final language = widget.api.preferences['subtitle_language'];
-          final preferred = tracks.subtitle
-              .where((t) => matchesLanguage(language, t.language, t.title))
-              .firstOrNull;
-          if (preferred != null) {
-            subtitleSelection = preferred.id;
-            unawaited(selectNativeSubtitle(player, preferred));
-          }
-        }
         if (mounted) setState(() {});
       }),
     );
@@ -249,15 +252,21 @@ class NativePlayerPageState extends State<NativePlayerPage>
       error = null;
       busy = true;
       audioChosen = false;
-      subtitleSelection = null;
+      subtitleSelection = 'no';
       quality = 'Automática';
     });
     try {
-      final data = await session.open(
-        streamId: streamId,
-        feed: widget.source.isLive ? selectedFeed : null,
-        refresh: refresh,
-      );
+      final prepared = !_preparedConsumed && streamId == null && !refresh
+          ? widget.preparedSession?.current
+          : null;
+      _preparedConsumed = true;
+      final data =
+          prepared ??
+          await session.open(
+            streamId: streamId,
+            feed: widget.source.isLive ? selectedFeed : null,
+            refresh: refresh,
+          );
       if (!mounted || closing || current != revision) return;
       setState(() {
         playback = data;
@@ -265,7 +274,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
           if (!liveFeeds.contains(selectedFeed)) liveFeeds.add(selectedFeed);
           final count = (data.metadata['source_count'] as num?)?.toInt() ?? 1;
           for (var i = 0; i < count; i++) {
-            if (!liveFeeds.any((f) => f.id == selectedFeed.id && f.index == i)) {
+            if (!liveFeeds.any(
+              (f) => f.id == selectedFeed.id && f.index == i,
+            )) {
               liveFeeds.add((
                 id: selectedFeed.id,
                 index: i,
@@ -289,6 +300,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
         ),
         play: true,
       );
+      await selectNativeSubtitle(player, SubtitleTrack.no());
       if (!mounted || closing || current != revision) return;
       setState(() {
         mediaLoaded = true;
@@ -719,6 +731,12 @@ class NativePlayerPageState extends State<NativePlayerPage>
   Future<void> chooseEpisode() async {
     if (session.seasons.isEmpty || busy) return;
     hideTimer?.cancel();
+    Map<String, dynamic>? episodeStream(Map<String, dynamic> ep) =>
+        widget.source.sourceType == 'torrent'
+        ? ep['online_source'] is Map
+              ? {'id': jsonMap(ep['online_source'])['stream_id']}
+              : null
+        : selectSource(widget.source, jsonRows(ep['streams']));
     final id = await _playerSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -734,18 +752,15 @@ class NativePlayerPageState extends State<NativePlayerPage>
               for (final season in session.seasons) ...[
                 ListTile(title: Text('Temporada ${season['season_number']}')),
                 for (final ep in jsonRows(season['episodes']))
-                  if (selectSource(widget.source, jsonRows(ep['streams'])) !=
-                      null)
+                  if (episodeStream(ep)?['id'] != null)
                     ListTile(
                       title: Text('${ep['episode_number']} · ${ep['name']}'),
                       selected: ep['id'] == playback?.metadata['episode_id'],
                       subtitle: ep['id'] == playback?.metadata['episode_id']
                           ? const Text('Em reprodução')
                           : null,
-                      onTap: () => Navigator.pop(
-                        context,
-                        '${selectSource(widget.source, jsonRows(ep['streams']))!['id']}',
-                      ),
+                      onTap: () =>
+                          Navigator.pop(context, '${episodeStream(ep)!['id']}'),
                     ),
               ],
             ],

@@ -26,6 +26,73 @@ class _TitleDetailsState extends State<TitleDetails> {
   int? reaction;
   bool ratingBusy = false;
   String? notice;
+  NativeSourceSession? preparation;
+  Item? torrentStatus;
+  String preparationMessage = 'Conectando à fonte online…';
+  String? preparationError;
+  bool torrentReady = false, openingPlayer = false;
+  bool get isTorrent =>
+      sources.elementAtOrNull(sourceIndex)?['source_type'] == 'torrent';
+  @override
+  void dispose() {
+    unawaited(preparation?.close());
+    super.dispose();
+  }
+
+  Future<void> prepareTorrent({bool autoPlay = false}) async {
+    final previous = preparation;
+    preparation = null;
+    unawaited(previous?.close());
+    if (!mounted) return;
+    setState(() {
+      torrentReady = false;
+      torrentStatus = null;
+      preparationError = null;
+      preparationMessage = 'Conectando à fonte online…';
+    });
+    if (!isTorrent) return;
+    late final NativeSourceSession session;
+    session = NativeSourceSession(
+      widget.api,
+      playbackSource(),
+      onStatus: (message) {
+        if (mounted && identical(preparation, session)) {
+          setState(() => preparationMessage = message);
+        }
+      },
+    );
+    preparation = session;
+    session.onTorrentStatus = (value) {
+      if (mounted && identical(preparation, session)) {
+        setState(() {
+          torrentStatus = value;
+          if (value == null ||
+              value['state'] != 'READY' ||
+              value['completePeers'] == 0) {
+            torrentReady = false;
+          } else if (session.current != null) {
+            torrentReady = true;
+          }
+        });
+      }
+    };
+    try {
+      await session.open();
+      if (!mounted || !identical(preparation, session)) return;
+      setState(() => torrentReady = true);
+      if (autoPlay) await play();
+    } catch (error) {
+      if (mounted && identical(preparation, session)) {
+        setState(
+          () => preparationError = error is ApiFailure
+              ? error.message
+              : 'Não foi possível preparar o vídeo. Tente novamente.',
+        );
+      }
+      await session.close();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -120,7 +187,9 @@ class _TitleDetailsState extends State<TitleDetails> {
       );
       episodeIndex = e < 0 ? 0 : e;
     }
-    if (widget.playOnOpen && sources.isNotEmpty) {
+    if (isTorrent && title['kind'] != 'series') {
+      unawaited(prepareTorrent(autoPlay: widget.playOnOpen));
+    } else if (widget.playOnOpen && sources.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && ModalRoute.of(context)?.isCurrent == true) play();
       });
@@ -137,7 +206,22 @@ class _TitleDetailsState extends State<TitleDetails> {
     if (ep == null &&
         title['kind'] != 'series' &&
         selectMagnetOption(jsonRows(title['source_options'])) != null) {
-      streams.add({'source_type': 'torrent', 'name': 'Online · torrent'});
+      for (final option in jsonRows(
+        title['source_options'],
+      ).where((o) => o['available'] != false)) {
+        streams.add({
+          'source_type': 'torrent',
+          'name': option['label'] ?? 'Online',
+          'source_option_id': option['id'],
+        });
+      }
+    } else if (ep?['online_source'] is Map &&
+        !streams.any((s) => s['source_type'] == 'torrent')) {
+      streams.add({
+        'source_type': 'torrent',
+        'name': 'Online',
+        'id': jsonMap(ep!['online_source'])['stream_id'],
+      });
     }
     return streams;
   }
@@ -170,9 +254,8 @@ class _TitleDetailsState extends State<TitleDetails> {
     }
   }
 
-  Future<void> play() async {
-    final stream = sources.elementAtOrNull(sourceIndex);
-    if (stream == null) return;
+  SourceCase playbackSource() {
+    final stream = sources[sourceIndex];
     final name = stream['name']?.toString() ?? 'Principal',
         type = stream['source_type']?.toString() ?? 'media_server';
     final id =
@@ -184,24 +267,44 @@ class _TitleDetailsState extends State<TitleDetails> {
         : type == 'web_video'
         ? 'nflix'
         : type;
+    return SourceCase(
+      id,
+      name,
+      title['name'],
+      type,
+      slug: title['slug'],
+      season: seasons.elementAtOrNull(seasonIndex)?['season_number'] ?? 1,
+      episode: episodes.elementAtOrNull(episodeIndex)?['episode_number'] ?? 1,
+      preferredStreamId: stream['id'],
+      sourceOptionId: stream['source_option_id'],
+    );
+  }
+
+  Future<void> play() async {
+    if (openingPlayer || sources.elementAtOrNull(sourceIndex) == null) return;
+    if (isTorrent && !torrentReady) {
+      if (preparation == null && preparationError == null) {
+        await prepareTorrent(autoPlay: true);
+      }
+      return;
+    }
+    final source = playbackSource();
+    final prepared = isTorrent ? preparation : null;
+    preparation = null; // The player now owns the lease and polling callbacks.
+    openingPlayer = true;
     await showPage(
       context,
       NativePlayerPage(
         api: widget.api,
-        source: SourceCase(
-          id,
-          name,
-          title['name'],
-          type,
-          slug: title['slug'],
-          season: seasons.elementAtOrNull(seasonIndex)?['season_number'] ?? 1,
-          episode:
-              episodes.elementAtOrNull(episodeIndex)?['episode_number'] ?? 1,
-          preferredStreamId: stream['id'],
-        ),
+        source: source,
+        preparedSession: prepared,
       ),
     );
-    if (mounted) widget.onLibraryChange?.call();
+    openingPlayer = false;
+    if (mounted) {
+      widget.onLibraryChange?.call();
+      if (isTorrent) unawaited(prepareTorrent());
+    }
   }
 
   Future<void> choose(
@@ -384,12 +487,26 @@ class _TitleDetailsState extends State<TitleDetails> {
             ),
           );
           if (!mounted || selected == null) return;
+          final previousSource = sources.elementAtOrNull(sourceIndex);
           setState(() {
             seasonIndex = season;
             episodeIndex = selected;
-            sourceIndex = 0;
+            final sameSource = sources.indexWhere(
+              (s) =>
+                  s['source_type'] == previousSource?['source_type'] &&
+                  (s['source_type'] == 'torrent' ||
+                      s['name'] == previousSource?['name']),
+            );
+            sourceIndex = sameSource < 0 ? 0 : sameSource;
           });
-          if (sources.isNotEmpty) await play();
+          if (isTorrent) {
+            await prepareTorrent(autoPlay: true);
+          } else {
+            unawaited(
+              prepareTorrent(),
+            ); // Releases a previously prepared episode.
+            if (sources.isNotEmpty) await play();
+          }
         }
 
         Widget menu(
@@ -411,13 +528,26 @@ class _TitleDetailsState extends State<TitleDetails> {
                   ? const Color(0xffedf6ff)
                   : const Color(0xff151e28),
               foregroundColor: primary ? const Color(0xff0e1a26) : Colors.white,
+              disabledBackgroundColor: primary ? const Color(0xff98a2ab) : null,
+              disabledForegroundColor: primary ? const Color(0xff24313c) : null,
               textStyle: TextStyle(
                 fontSize: 13,
                 fontWeight: primary ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
             onPressed: onTap,
-            icon: Icon(icon, size: 18),
+            icon:
+                primary &&
+                    isTorrent &&
+                    preparation != null &&
+                    !torrentReady &&
+                    preparationError == null
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(icon, size: 18),
             label: Text(label),
           ),
         );
@@ -579,15 +709,37 @@ class _TitleDetailsState extends State<TitleDetails> {
                                     )
                                     .toList(),
                                 sourceIndex,
-                                (v) => sourceIndex = v,
+                                (v) {
+                                  sourceIndex = v;
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
+                                    if (mounted) unawaited(prepareTorrent());
+                                  });
+                                },
                               ),
+                            ),
+                          if (isTorrent &&
+                              (preparation != null || preparationError != null))
+                            TorrentPreparation(
+                              status: torrentStatus,
+                              message: preparationMessage,
+                              ready: torrentReady,
+                              error: preparationError,
+                              onRetry: () => unawaited(prepareTorrent()),
                             ),
                           menu(
                             eps.isEmpty
                                 ? 'Assistir'
                                 : 'T${seasons[seasonIndex]['season_number']} EP ${eps[episodeIndex]['episode_number']}${eps[episodeIndex]['name'] == null ? '' : ' - ${eps[episodeIndex]['name']}'}',
                             Icons.play_arrow,
-                            streams.isEmpty ? null : play,
+                            streams.isEmpty ||
+                                    (isTorrent &&
+                                        preparation != null &&
+                                        !torrentReady) ||
+                                    preparationError != null
+                                ? null
+                                : play,
                             primary: true,
                           ),
                           if (seasons.isNotEmpty)

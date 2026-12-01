@@ -36,8 +36,9 @@ class NativeSourceSession {
   });
   final BechiApi api;
   final SourceCase source;
-  final void Function(String) onStatus;
-  final void Function(Map<String, dynamic>?)? onTorrentStatus;
+  void Function(String) onStatus;
+  void Function(Map<String, dynamic>?)? onTorrentStatus;
+  Map<String, dynamic>? torrentStatus;
   Timer? _torrentPoll;
   bool _pollingTorrent = false;
   DateTime? _lastTorrentStatus;
@@ -55,6 +56,7 @@ class NativeSourceSession {
       final next = jsonMap(await _request('torrent/sessions/$id'));
       if (!_closed && id == _torrent) {
         _lastTorrentStatus = DateTime.now();
+        torrentStatus = next;
         onTorrentStatus?.call(next);
       }
     } catch (_) {
@@ -79,6 +81,7 @@ class NativeSourceSession {
   Duration position = Duration.zero, duration = Duration.zero;
   List<Map<String, dynamic>> seasons = [];
   Map<String, dynamic> title = {};
+  Map<String, dynamic>? _torrentEpisode;
   NativePlayback? current;
   String? get activeStreamId => _stream;
   bool get canShowSource => _hosted?.canShowSource == true;
@@ -111,6 +114,7 @@ class NativeSourceSession {
     scope.check();
     _heartbeat?.cancel();
     await _releaseOwned();
+    current = null;
     _deadline?.cancel();
     _timedOut = false;
     _deadline = Timer(preparationTimeout, () {
@@ -168,7 +172,7 @@ class NativeSourceSession {
         seasons = jsonRows(await _request('titles/$_titleId/seasons'));
       }
     }
-    if (source.sourceType == 'torrent') return _openTorrent();
+    if (source.sourceType == 'torrent') return _openTorrent(streamId);
     Map<String, dynamic>? stream;
     if (streamId != null) {
       final allowed = seasons
@@ -444,18 +448,53 @@ class NativeSourceSession {
     }
   }
 
-  Future<NativePlayback> _openTorrent() async {
+  Future<NativePlayback> _openTorrent(String? streamId) async {
     onStatus('Conectando à fonte 1080p…');
-    final resume = title['completed'] == true
+    final previousEpisode = _torrentEpisode?['id'];
+    if (title['kind'] == 'series') {
+      _torrentEpisode = seasons
+          .expand(
+            (s) => jsonRows(
+              s['episodes'],
+            ).map((e) => {...e, 'season_number': s['season_number']}),
+          )
+          .where(
+            (e) => streamId != null
+                ? jsonMap(e['online_source'])['stream_id'] == streamId ||
+                      e['id'] == streamId
+                : e['season_number'] == source.season &&
+                      e['episode_number'] == source.episode,
+          )
+          .firstOrNull;
+      if (_torrentEpisode == null) {
+        throw const ApiFailure(
+          'EPISODE',
+          'O episódio online não está disponível.',
+        );
+      }
+      if (streamId != null && previousEpisode != _torrentEpisode!['id']) {
+        position = duration = Duration.zero;
+      }
+    }
+    final history = _torrentEpisode ?? title;
+    final resume = history['completed'] == true
         ? 0
         : position.inMilliseconds > 0
         ? position.inMilliseconds
-        : (title['position_ms'] as num?)?.toInt() ?? 0;
+        : (history['position_ms'] as num?)?.toInt() ?? 0;
     final total = duration.inMilliseconds > 0
         ? duration.inMilliseconds
-        : (title['duration_ms'] as num?)?.toInt() ?? 0;
-    final option = selectMagnetOption(jsonRows(title['source_options']));
-    if (option == null) {
+        : (history['duration_ms'] as num?)?.toInt() ?? 0;
+    final options = jsonRows(title['source_options']);
+    final option = source.sourceOptionId == null
+        ? selectMagnetOption(options)
+        : options
+              .where(
+                (o) =>
+                    o['id'] == source.sourceOptionId && o['available'] != false,
+              )
+              .firstOrNull;
+    if (option == null && _torrentEpisode == null) {
       throw const ApiFailure(
         'SOURCE',
         'Não há uma opção online autorizada neste título.',
@@ -466,18 +505,38 @@ class NativeSourceSession {
         'titles/${source.slug}/torrent-session',
         method: 'POST',
         body: {
-          'source_option_id': option['id'],
+          if (_torrentEpisode != null)
+            'episode_id': _torrentEpisode!['id']
+          else
+            'source_option_id': option!['id'],
           'position_ms': resume,
           'duration_ms': total,
         },
       ),
     );
     _torrent = '${created['id']}';
+    if (_closed) {
+      await api.request('torrent/sessions/$_torrent', method: 'DELETE');
+      scope.check();
+    }
+    position = Duration(milliseconds: resume);
+    _heartbeat = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(heartbeat()),
+    );
+    final preferred = created['preferredFileIndex'];
+    if (_torrentEpisode != null && preferred is! int) {
+      throw const ApiFailure(
+        'EPISODE_FILE',
+        'O servidor não informou o arquivo deste episódio.',
+      );
+    }
     var selected = false;
     for (;;) {
       _checkDeadline();
       final state = jsonMap(await _request('torrent/sessions/$_torrent'));
       _lastTorrentStatus = DateTime.now();
+      torrentStatus = state;
       onTorrentStatus?.call(state);
       final files = jsonRows(state['files']);
       files.sort(
@@ -489,31 +548,53 @@ class NativeSourceSession {
           'torrent/sessions/$_torrent/selection',
           method: 'POST',
           body: {
-            'fileIndex': files.first['index'],
+            'fileIndex': preferred ?? files.first['index'],
             'position_ms': resume,
             'duration_ms': total,
           },
         );
         selected = true;
       }
-      onStatus('Preparando o primeiro trecho…');
+      onStatus(switch (state['state']) {
+        'WAITING_PEERS' => 'Conectando a fontes',
+        'RESOLVING_METADATA' => 'Lendo informações do vídeo',
+        'FILE_REQUIRED' => 'Selecionando o vídeo',
+        'PROBING' => 'Validando vídeo e áudio',
+        'READY' => 'Preparando reprodução',
+        _ => 'Preparando o primeiro trecho',
+      });
       if (['FAILED', 'ERROR', 'STOPPED', 'CLOSED'].contains(state['state'])) {
         throw const ApiFailure(
           'SOURCE_TORRENT',
           'A fonte online não disponibilizou o vídeo. Tente novamente.',
         );
       }
-      if (state['state'] == 'READY') {
+      if (state['state'] == 'READY' &&
+          ((state['completePeers'] as num?) ?? 1) > 0) {
         try {
           final playback = jsonMap(
             await _request('torrent/sessions/$_torrent/playback'),
           );
-          current = _playback({...playback, 'title_name': source.example});
+          final next = _torrentEpisode == null
+              ? null
+              : seasons
+                    .expand((s) => jsonRows(s['episodes']))
+                    .skipWhile((e) => e['id'] != _torrentEpisode!['id'])
+                    .skip(1)
+                    .firstOrNull;
+          current = _playback({
+            ...playback,
+            'position_ms': resume,
+            'title_name': source.example,
+            if (_torrentEpisode != null) ...{
+              'episode_id': _torrentEpisode!['id'],
+              'episode_name': _torrentEpisode!['name'],
+              'episode_number': _torrentEpisode!['episode_number'],
+              'season_number': _torrentEpisode!['season_number'],
+              'next_stream_id': jsonMap(next?['online_source'])['stream_id'],
+            },
+          });
           _deadline?.cancel();
-          _heartbeat = Timer.periodic(
-            const Duration(seconds: 10),
-            (_) => unawaited(heartbeat()),
-          );
           final sessionId = _torrent!;
           if (onTorrentStatus != null) {
             _torrentPoll = Timer.periodic(
@@ -540,7 +621,7 @@ class NativeSourceSession {
           method: 'POST',
           body: {
             'position_ms': position.inMilliseconds,
-            'preparing': false,
+            'preparing': current == null,
             'seek': seek,
           },
         );
@@ -590,7 +671,9 @@ class NativeSourceSession {
       return;
     }
     final target = _torrent != null
-        ? 'me/title-progress/$_titleId'
+        ? _torrentEpisode != null
+              ? 'me/episode-progress/${_torrentEpisode!['id']}'
+              : 'me/title-progress/$_titleId'
         : 'me/progress/$_stream';
     try {
       await api.request(

@@ -227,8 +227,15 @@ String? liveProgramLine(List<Map<String, dynamic>> rows, DateTime now) {
 }
 
 class TorrentSignal extends StatelessWidget {
-  const TorrentSignal({super.key, required this.status});
+  const TorrentSignal({
+    super.key,
+    required this.status,
+    this.alignment = CrossAxisAlignment.end,
+    this.showBuffer = true,
+  });
   final Map<String, dynamic>? status;
+  final CrossAxisAlignment alignment;
+  final bool showBuffer;
   @override
   Widget build(BuildContext context) {
     final count = status?['usefulPeers'] ?? status?['completePeers'];
@@ -252,7 +259,7 @@ class TorrentSignal extends StatelessWidget {
         : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: alignment,
       children: [
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -278,7 +285,7 @@ class TorrentSignal extends StatelessWidget {
             Text(signal),
           ],
         ),
-        if (progress != null)
+        if (showBuffer && progress != null)
           SizedBox(
             width: 180,
             child: Column(

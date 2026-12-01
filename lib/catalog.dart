@@ -10,6 +10,8 @@ import 'web_mobile_style.dart';
 import 'expandable_synopsis.dart';
 import 'player_view.dart';
 import 'source_case.dart';
+import 'native_source.dart';
+import 'torrent_preparation.dart';
 part 'title_details.dart';
 part 'live_guide.dart';
 part 'live_categories.dart';
