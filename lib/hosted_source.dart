@@ -26,6 +26,7 @@ class _Resource {
   final bool playlist;
   int? size;
   bool progressive = false;
+  String? providerResource;
 }
 
 class _Bytes {
@@ -278,6 +279,11 @@ class HostedSource {
       await _checkAddress(uri);
       final id = _register(uri, playlist);
       _resources[id]!.progressive = !playlist;
+      final resource = row['resource'];
+      if (resource is String &&
+          RegExp(r'^media-[0-9]{1,2}$').hasMatch(resource)) {
+        _resources[id]!.providerResource = resource;
+      }
       variants.add({...row, 'url': _local(id).toString()});
     }
     variants.sort(
@@ -296,7 +302,7 @@ class HostedSource {
               )
               .key,
         );
-      } on ApiFailure catch (error) {
+      } on ApiFailure {
         if (kDebugMode) {
           for (final row in variants.skip(1)) {
             final id = Uri.parse(row['url'] as String).pathSegments.last;
@@ -404,9 +410,16 @@ class HostedSource {
             'epoch': epoch,
             'frame': _frame,
             'url': item.url.toString(),
+            'resource': ?item.providerResource,
             'range': ?range,
           });
           final status = (value?['status'] as num?)?.toInt();
+          if (status == 404 && range == 'bytes=0-4095') {
+            throw const ApiFailure(
+              'SOURCE_NOT_FOUND',
+              'A fonte ainda não entregou o início do arquivo. Tente novamente.',
+            );
+          }
           if (status == 429 || status != null && status >= 500) {
             throw const ApiFailure(
               'SOURCE_UNAVAILABLE',
@@ -421,6 +434,7 @@ class HostedSource {
                 'SOURCE_READ_NETWORK',
                 'SOURCE_READ_TIMEOUT',
                 'SOURCE_UNAVAILABLE',
+                'SOURCE_NOT_FOUND',
               }.contains(error.code) ||
               _closed ||
               epoch != _epoch) {

@@ -5,6 +5,7 @@
   const players = new Set(['xn--tckasiu6cvova0eb5fua2449g98vg.best', 'xn--80adalaab0boiodbce7addhh.delivery']);
   const doc = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const providerAddresses = new Map();
+  const providerResources = new Map();
   let target = window.__bechiHostedTarget, busy = false, prepared = '', sent = '', human = false, failed = false, announced = false;
   const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   function post(type, extra = {}) {
@@ -94,21 +95,25 @@
     protect(); p.pause?.(true); p.setMute?.(true);
     // Use the provider's public ad API. No episode seeking or forged ad grant.
     if (typeof p.skipAdBreak === 'function') setTimeout(() => { try { p.skipAdBreak(); } catch {} }, 0);
-    const variants = rows.map(v => {
+    const variants = rows.map((v,index) => {
       // Provider-only fragment metadata stays in this document. The native
       // transport sees an address; reads retain the provider's original input.
       const media = new URL(v.file, location.origin + location.pathname); media.hash = '';
       providerAddresses.set(media.href, v.file);
-      return {url: media.href, height: Number.parseInt(v.label) || 0, label: v.label || 'Automática', type: v.type || (media.pathname.includes('.m3u8') ? 'hls' : 'mp4')};
+      const resource = 'media-'+index;
+      providerResources.set(resource,v.file);
+      return {url: media.href, resource, height: Number.parseInt(v.label) || 0, label: v.label || 'Automática', type: v.type || (media.pathname.includes('.m3u8') ? 'hls' : 'mp4')};
     }).sort((a, b) => b.height - a.height);
     sent = target.epoch; post('ready', {url: variants[0].url, variants, title: name, format: target.kind === 'c7' || variants[0].type === 'mp4' ? 'mp4' : 'hls'});
   }
-  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; providerAddresses.clear(); busy = false; human = false; failed = false; void inspect(); };
-  window.__bechiReadHosted = async (url, range, binary = false) => {
+  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
+  window.__bechiReadHosted = async (url, range, binary = false, resource = null) => {
     if (!playerPage() || !allowedMedia(url) || sent !== target.epoch || range && !/^bytes=\d+-\d*$/.test(range)) throw Error('SOURCE_READ_CONTEXT');
+    if (resource != null && (!/^media-[0-9]{1,2}$/.test(resource) || !providerResources.has(resource))) throw Error('SOURCE_READ_CONTEXT');
+    const original = resource == null ? providerAddresses.get(url) || url : providerResources.get(resource);
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
     try {
-      const response = await fetch(providerAddresses.get(url) || url, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
+      const response = await fetch(original, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
       if (![200, 206, 416].includes(response.status)) return {status: response.status,
         provider_registered: providerAddresses.has(url), provider_metadata: (providerAddresses.get(url) || '').includes('#'),
         native_fetch: /\[native code\]/.test(String(window.fetch)),

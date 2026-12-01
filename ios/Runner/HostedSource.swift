@@ -88,8 +88,10 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       guard let args = call.arguments as? [String: Any], args["epoch"] as? String == target["epoch"] as? String, let key = args["frame"] as? String, let frame = frames[key], let value = args["url"] as? String,
             let url = URL(string: value), safeMedia(url), value.utf8.count <= 8192, let view = web else { fail(result, "SOURCE_READ_CONTEXT"); return }
       let range = args["range"] as? String
+      let resource = args["resource"] as? String
+      if let resource = resource, resource.range(of: "^media-[0-9]{1,2}$", options: .regularExpression) == nil { fail(result, "SOURCE_READ_CONTEXT"); return }
       if let range = range, range.range(of: "^bytes=[0-9]+-[0-9]*$", options: .regularExpression) == nil { fail(result, "SOURCE_RANGE"); return }
-      view.callAsyncJavaScript("try { return await window.__bechiReadHosted(url, range); } catch (error) { return {failure: ['SOURCE_READ_CONTEXT','SOURCE_READ_TIMEOUT','SOURCE_READ_NETWORK','SOURCE_SIZE'].includes(error?.message) ? error.message : 'SOURCE_READ'}; }", arguments: ["url": value, "range": range as Any? ?? NSNull()], in: frame, in: .page) { value in
+      view.callAsyncJavaScript("try { return await window.__bechiReadHosted(url, range, false, resource); } catch (error) { return {failure: ['SOURCE_READ_CONTEXT','SOURCE_READ_TIMEOUT','SOURCE_READ_NETWORK','SOURCE_SIZE'].includes(error?.message) ? error.message : 'SOURCE_READ'}; }", arguments: ["url": value, "range": range as Any? ?? NSNull(), "resource": resource as Any? ?? NSNull()], in: frame, in: .page) { value in
         switch value {
         case .success(let payload):
           guard var payload = payload as? [String: Any] else { self.fail(result, "SOURCE_READ"); return }

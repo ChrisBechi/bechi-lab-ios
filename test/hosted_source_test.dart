@@ -66,6 +66,7 @@ void main() {
     'SOURCE_READ_NETWORK',
     'SOURCE_READ_TIMEOUT',
     'server',
+    'initial-404',
   ]) {
     test(
       'initial range retries $failure without creating another provider session',
@@ -79,6 +80,7 @@ void main() {
             attempts++;
             if (attempts == 1) {
               if (failure == 'server') return {'status': 503};
+              if (failure == 'initial-404') return {'status': 404};
               throw ApiFailure(failure, 'Temporary failure');
             }
             return {
@@ -152,6 +154,7 @@ void main() {
           }
           expect(method, 'read');
           expect(args?['frame'], 'own-frame');
+          expect(args?['resource'], 'media-0');
           final range = RegExp(
                 r'bytes=(\d+)-(\d+)',
               ).firstMatch(args!['range'] as String)!,
@@ -175,6 +178,7 @@ void main() {
               'url': 'https://media.example/own.mp4',
               'height': 1080,
               'label': '1080p',
+              'resource': 'media-0',
             },
           ],
         });

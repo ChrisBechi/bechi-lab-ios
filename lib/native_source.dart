@@ -257,6 +257,7 @@ class NativeSourceSession {
                 !const {
                   'SOURCE_READ_CONTEXT',
                   'SOURCE_ACCESS',
+                  'SOURCE_NOT_FOUND',
                 }.contains(error.code)) {
               rethrow;
             }

@@ -21,7 +21,7 @@
     const identity = {epoch: command.epoch, request: command.request,
       document: ownerDocument, documentURL: location.href};
     try {
-      const result = await window.__bechiReadHosted(command.url, command.range || null, __BECHI_BINARY__);
+      const result = await window.__bechiReadHosted(command.url, command.range || null, __BECHI_BINARY__, command.resource || null);
       if (command.epoch !== window.__bechiHostedTarget?.epoch) return;
       if (__BECHI_BINARY__ && result.data instanceof ArrayBuffer) {
         const {data, ...metadata} = result;

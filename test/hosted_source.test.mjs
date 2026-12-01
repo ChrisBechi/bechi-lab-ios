@@ -40,6 +40,18 @@ test('Abyss accepts catalog filenames and normalizes protocol-relative media in 
 test('provider fragment metadata stays in its origin and the native transport receives only the network URL',async()=>{
  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',media:'https://media.example/own.mp4#own-provider-metadata'});await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');assert.equal(ready.url,'https://media.example/own.mp4');assert.equal(ready.variants[0].url,ready.url);await r.window.__bechiReadHosted(ready.url,'bytes=0-9');assert.equal(r.requests.at(-1).url,'https://media.example/own.mp4#own-provider-metadata');
 });
+
+test('a provider resource keeps its original media metadata across URL normalization in the native bridge',async()=>{
+ const original='https://media.example/own%2fvideo.mp4#original-provider-metadata';
+ const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',media:original});
+ await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');
+ assert.equal(ready.variants[0].resource,'media-0');
+ await r.window.__bechiReadHosted(ready.url.replace('%2f','%2F'),'bytes=0-4095',false,ready.variants[0].resource);
+ assert.equal(r.requests.at(-1).url,original);
+ const count=r.requests.length;
+ await assert.rejects(r.window.__bechiReadHosted(ready.url,'bytes=0-4095',false,'media-99'),/SOURCE_READ_CONTEXT/);
+ assert.equal(r.requests.length,count);
+});
 test('Android native reads transfer binary buffers while retaining provider metadata in its document',async()=>{
  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',media:'https://media.example/own.mp4#own-provider-metadata'});
  await new Promise(resolve=>setTimeout(resolve,20));

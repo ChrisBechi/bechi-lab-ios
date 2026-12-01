@@ -257,7 +257,10 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
                         val row = variants.getJSONObject(i)
                         if (!safeMedia(row.optString("url"))) return
                         if (row.getString("url").length > 8192 || row.optInt("height", 0) !in 0..4320) return
-                        rows.add(mapOf("url" to row.getString("url"), "height" to row.optInt("height", 0), "label" to row.optString("label", "Automática").take(100)))
+                        val mapped = mutableMapOf<String, Any>("url" to row.getString("url"), "height" to row.optInt("height", 0), "label" to row.optString("label", "Automática").take(100))
+                        val resource = row.optString("resource")
+                        if (resource.isNotEmpty()) { if (!Regex("^media-[0-9]{1,2}$").matches(resource)) return; mapped["resource"] = resource }
+                        rows.add(mapped)
                     }
                     val format = data.optString("format")
                     if (format !in setOf("hls", "mp4")) return
@@ -276,6 +279,8 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         val frame = frames[doc] ?: run { fail(result, "SOURCE_READ"); return }
         val url = args["url"] as? String ?: error("url")
         val range = args["range"] as? String
+        val resource = args["resource"] as? String
+        require(resource == null || Regex("^media-[0-9]{1,2}$").matches(resource))
         require(safeMedia(url) && url.length <= 8192 && (range == null || Regex("^bytes=[0-9]+-[0-9]*$").matches(range)))
         if (reads.size >= 8) { fail(result, "SOURCE_BUSY"); return }
         val id = UUID.randomUUID().toString()
@@ -283,7 +288,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         reads[id] = Read(result, doc, frame.host, deadline); handler.postDelayed(deadline, 30000)
         try {
             frame.reply.postMessage(JSONObject().put("type", "read").put("request", id).put("epoch", target.getString("epoch"))
-                .put("url", url).put("range", range ?: JSONObject.NULL).toString())
+                .put("url", url).put("range", range ?: JSONObject.NULL).put("resource", resource ?: JSONObject.NULL).toString())
         } catch (_: Exception) { reads.remove(id); handler.removeCallbacks(deadline); fail(result, "SOURCE_READ") }
     }
 
