@@ -281,11 +281,15 @@ class ChannelGuide extends StatefulWidget {
     required this.name,
     required this.sources,
     required this.guides,
+    this.previewPlayerFactory,
+    this.fullscreenPlayerFactory,
   });
   final BechiApi api;
   final String name;
   final List<Item> sources;
   final Map<dynamic, List<Item>> guides;
+  final Player Function()? previewPlayerFactory;
+  final Player Function()? fullscreenPlayerFactory;
   @override
   State<ChannelGuide> createState() => _ChannelGuideState();
 }
@@ -335,6 +339,7 @@ class _ChannelGuideState extends State<ChannelGuide> {
       NativePlayerPage(
         api: widget.api,
         source: source,
+        player: widget.fullscreenPlayerFactory?.call(),
         onTuned: (f) {
           final next = widget.sources.indexWhere((v) => v['id'] == f.id);
           if (mounted && next >= 0) setState(() => selected = next);
@@ -381,6 +386,7 @@ class _ChannelGuideState extends State<ChannelGuide> {
               api: widget.api,
               source: source,
               onExpand: expand,
+              createPlayer: widget.previewPlayerFactory,
             ),
           if (feeds.length > 1)
             ListTile(
