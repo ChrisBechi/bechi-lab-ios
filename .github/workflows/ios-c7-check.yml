@@ -5,7 +5,7 @@ on:
       provider:
         type: choice
         default: c7
-        options: [c7, rede-vod]
+        options: [c7, rede-vod, rede-live]
       runner:
         type: choice
         default: macos-15
