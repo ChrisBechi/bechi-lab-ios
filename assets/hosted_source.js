@@ -6,6 +6,8 @@
   const doc = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const providerAddresses = new Map();
   const providerResources = new Map();
+  let warming = '';
+  function c7Player() { const box = document.querySelector('.jwplayer[id]'); return box && typeof window.jwplayer === 'function' ? window.jwplayer(box.id) : null; }
   let target = window.__bechiHostedTarget, busy = false, prepared = '', sent = '', human = false, failed = false, announced = false;
   const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   function post(type, extra = {}) {
@@ -106,7 +108,7 @@
     }).sort((a, b) => b.height - a.height);
     sent = target.epoch; post('ready', {url: variants[0].url, variants, title: name, format: target.kind === 'c7' || variants[0].type === 'mp4' ? 'mp4' : 'hls'});
   }
-  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
+  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = warming = ''; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
   window.__bechiReadHosted = async (url, range, binary = false, resource = null) => {
     if (!playerPage() || !allowedMedia(url) || sent !== target.epoch || range && !/^bytes=\d+-\d*$/.test(range)) throw Error('SOURCE_READ_CONTEXT');
     if (resource != null && (!/^media-[0-9]{1,2}$/.test(resource) || !providerResources.has(resource))) throw Error('SOURCE_READ_CONTEXT');
@@ -114,13 +116,20 @@
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
     try {
       const response = await fetch(original, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
-      if (![200, 206, 416].includes(response.status)) return {status: response.status,
+      if (response.status === 404 && target.kind === 'c7' && range === 'bytes=0-4095' && warming !== target.epoch) {
+        // Metadata alone does not establish that the provider's media loader
+        // has started. Let its own player initialize normally, without sound.
+        const player = c7Player();
+        if (typeof player?.play === 'function') { warming = target.epoch; player.setMute?.(true); player.play(); }
+      }
+      if (![200, 206, 416].includes(response.status)) { await response.body?.cancel().catch(() => {}); return {status: response.status,
         provider_registered: providerAddresses.has(url), provider_metadata: (providerAddresses.get(url) || '').includes('#'),
         native_fetch: /\[native code\]/.test(String(window.fetch)),
-        response_host: (() => { try { return new URL(response.url).hostname; } catch { return ''; } })()};
+        response_host: (() => { try { return new URL(response.url).hostname; } catch { return ''; } })()}; }
       const reader = response.body?.getReader(), chunks = []; let length = 0;
       if (reader) try { for (;;) { const part = await reader.read(); if (part.done) break; if ((length += part.value.length) > 16777216) throw Error('SOURCE_SIZE'); chunks.push(part.value); } } finally { await reader.cancel(); }
       const bytes = new Uint8Array(length); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+      if (warming === target.epoch) { c7Player()?.pause?.(true); warming = ''; }
       if (binary) return {status: response.status, type: response.headers.get('content-type'), range: response.headers.get('content-range'), data: bytes.buffer};
       let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
       return {status: response.status, type: response.headers.get('content-type'), range: response.headers.get('content-range'), data: btoa(text)};
