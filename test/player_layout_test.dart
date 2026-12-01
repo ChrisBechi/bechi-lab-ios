@@ -24,8 +24,12 @@ Future<void> save(WidgetTester tester, String name) async {
   await tester.runAsync(() async {
     final image = await boundary.toImage(pixelRatio: 1.5);
     final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-    final directory = Directory('.local/ui-build28')
-      ..createSync(recursive: true);
+    final directory = Directory(
+      const String.fromEnvironment(
+        'BECHI_CAPTURE_DIR',
+        defaultValue: '.local/ui-build28',
+      ),
+    )..createSync(recursive: true);
     await File(
       '${directory.path}/$name.png',
     ).writeAsBytes(bytes.buffer.asUint8List());
@@ -46,32 +50,34 @@ Widget app(Widget body, {double scale = 1}) => MaterialApp(
   home: body,
 );
 
+Future<void> loadUiFonts() async {
+  final config = File('.dart_tool/package_config.json').absolute;
+  final packages =
+      (jsonDecode(await config.readAsString()) as Map)['packages'] as List;
+  final uri = config.uri.resolve(
+    packages.singleWhere((p) => p['name'] == 'flutter')['rootUri'],
+  );
+  final sdk = Directory.fromUri(uri).parent.parent;
+  final folder = '${sdk.path}/bin/cache/artifacts/material_fonts';
+  for (final entry in {
+    'Roboto': ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf'],
+    'MaterialIcons': ['MaterialIcons-Regular.otf'],
+  }.entries) {
+    final loader = FontLoader(entry.key);
+    for (final name in entry.value) {
+      loader.addFont(
+        File(
+          '$folder/$name',
+        ).readAsBytes().then((b) => ByteData.sublistView(b)),
+      );
+    }
+    await loader.load();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() async {
-    final config = File('.dart_tool/package_config.json').absolute;
-    final packages =
-        (jsonDecode(await config.readAsString()) as Map)['packages'] as List;
-    final uri = config.uri.resolve(
-      packages.singleWhere((p) => p['name'] == 'flutter')['rootUri'],
-    );
-    final sdk = Directory.fromUri(uri).parent.parent;
-    final folder = '${sdk.path}/bin/cache/artifacts/material_fonts';
-    for (final entry in {
-      'Roboto': ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf'],
-      'MaterialIcons': ['MaterialIcons-Regular.otf'],
-    }.entries) {
-      final loader = FontLoader(entry.key);
-      for (final name in entry.value) {
-        loader.addFont(
-          File(
-            '$folder/$name',
-          ).readAsBytes().then((b) => ByteData.sublistView(b)),
-        );
-      }
-      await loader.load();
-    }
-  });
+  setUpAll(loadUiFonts);
   for (final size in [const Size(568, 320), const Size(844, 390)]) {
     testWidgets('player groups options, title and peers at $size', (
       tester,

@@ -5,6 +5,7 @@ import 'catalog.dart';
 import 'web_mobile_style.dart';
 import 'package:media_kit/media_kit.dart';
 import 'bechi_api.dart';
+import 'brand_splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,14 +17,21 @@ Future<void> main() async {
 }
 
 class BechiNativeApp extends StatefulWidget {
-  const BechiNativeApp({super.key});
+  const BechiNativeApp({super.key, this.api});
+  final BechiApi? api;
   @override
   State<BechiNativeApp> createState() => _BechiNativeAppState();
 }
 
 class _BechiNativeAppState extends State<BechiNativeApp> {
-  final api = BechiApi();
-  late final Future<bool> restored = api.restore();
+  late final api = widget.api ?? BechiApi();
+  late Future<bool> restored = api.restore();
+  @override
+  void dispose() {
+    api.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Bechi Flix',
@@ -53,8 +61,14 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
       future: restored,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return const BrandSplash();
+        }
+        if (snapshot.hasError) {
+          return BrandSplash(
+            failed: true,
+            onRetry: () => setState(() {
+              restored = api.restore();
+            }),
           );
         }
         return api.authenticated

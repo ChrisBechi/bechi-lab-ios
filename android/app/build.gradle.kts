@@ -21,7 +21,7 @@ android {
             System.getenv("BECHI_CODEC_TESTS") == "1" -> "app.bechiflix.codecchecks"
             else -> "app.bechiflix.codecdebug"
         }
-        manifestPlaceholders["bechiAppLabel"] = if (sourceLab) "Bechi Native" else "Bechi · Codecs"
+        manifestPlaceholders["bechiAppLabel"] = if (sourceLab) "Bechi Flix" else "Bechi · Codecs"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

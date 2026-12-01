@@ -1,7 +1,7 @@
 name: bechi_player_prototype
 description: "Player nativo Bechi Flix com controles Flutter e codecs locais."
 publish_to: 'none'
-version: 0.2.0+28
+version: 0.2.0+29
 
 environment:
   sdk: ^3.12.2
@@ -28,6 +28,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/bechi-flix.webp
+    - assets/brand/app-icon-v1.png
+    - assets/brand/splash-background-v1.png
     - assets/fixtures/native-aac.mp4
     - assets/fixtures/native-ac3.mkv
     - assets/fixtures/native-hevc-eac3.mkv

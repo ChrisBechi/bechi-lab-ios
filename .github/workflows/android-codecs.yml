@@ -52,6 +52,7 @@ jobs:
         run: python3 -c 'import json,os,pathlib; pathlib.Path("assets/build_info.json").write_text(json.dumps({"version":"0.2.0","commit":os.environ["GITHUB_SHA"],"run":os.environ["GITHUB_RUN_ID"]}))'
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze --fatal-infos
+      - run: python3 ci/verify_brand_assets.py
       - run: flutter test
       - run: node --test test/hosted_source.test.mjs test/android_hosted_bridge.test.mjs
       - name: Build the ARM64 source player

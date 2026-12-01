@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/bechi_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/bechi_icon_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/bechi_background</item>
+        <item name="android:statusBarColor">@color/bechi_background</item>
+        <item name="android:navigationBarColor">@color/bechi_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
