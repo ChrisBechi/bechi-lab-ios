@@ -297,7 +297,7 @@ class _ChannelGuideState extends State<ChannelGuide> {
     final item = widget.sources[selected];
     return SourceCase(
       'live',
-      item['source_label'] ?? item['name'],
+      channelSourceLabel(item),
       item['name'] ?? widget.name,
       'live',
       liveId: item['id'],
@@ -319,7 +319,7 @@ class _ChannelGuideState extends State<ChannelGuide> {
             (
               id: '${variant['id']}',
               index: 0,
-              label: '${variant['source_label'] ?? variant['name']}',
+              label: channelSourceLabel(variant),
             ),
       ],
     );
@@ -410,10 +410,7 @@ class _ChannelGuideState extends State<ChannelGuide> {
                   for (final i in versions)
                     DropdownMenuItem(
                       value: i,
-                      child: Text(
-                        widget.sources[i]['source_label'] ??
-                            widget.sources[i]['name'],
-                      ),
+                      child: Text(channelSourceLabel(widget.sources[i])),
                     ),
                 ],
                 onChanged: (i) {

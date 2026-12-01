@@ -65,6 +65,13 @@ void main() {
       'live',
       liveId: 'rede-canais-premiereclubes',
     ),
+    SourceCase(
+      'rede-live-premiere-alternative',
+      'RedeCanais TV · Alternativo',
+      'Premiere',
+      'live',
+      liveId: 'rede-canais-rtv-68-3',
+    ),
   ];
   if (wanted.any((id) => !cases.any((source) => source.id == id))) {
     throw StateError('Unknown native provider diagnostic case.');

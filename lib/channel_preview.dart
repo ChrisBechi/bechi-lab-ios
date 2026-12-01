@@ -32,6 +32,24 @@ class _ChannelPreviewState extends State<ChannelPreview> {
     onStatus: (_) {},
   );
   late Future<void> ready = start();
+  StreamSubscription<String>? errors;
+  bool playbackFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    errors = player.stream.error.listen((message) {
+      if (mounted && message.isNotEmpty) {
+        setState(() => playbackFailed = true);
+      }
+    });
+  }
+
+  void retry() => setState(() {
+    playbackFailed = false;
+    ready = start();
+  });
+
   Future<void> start() async {
     final stream = await session.open();
     if (!mounted) return;
@@ -42,6 +60,7 @@ class _ChannelPreviewState extends State<ChannelPreview> {
 
   @override
   void dispose() {
+    unawaited(errors?.cancel());
     session.scope.cancel();
     unawaited(session.close());
     unawaited(
@@ -58,11 +77,36 @@ class _ChannelPreviewState extends State<ChannelPreview> {
       child: FutureBuilder(
         future: ready,
         builder: (context, snapshot) {
-          if (snapshot.hasError) {
+          if (snapshot.hasError || playbackFailed) {
+            final error = snapshot.error;
             return Center(
-              child: TextButton(
-                onPressed: () => setState(() => ready = start()),
-                child: const Text('Tentar prévia novamente'),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      error is ApiFailure &&
+                              error.code == 'LIVE_PLAYER_REQUIRED'
+                          ? 'Esta opção exige o player da origem. Escolha outra fonte abaixo.'
+                          : 'Não foi possível carregar a prévia desta fonte.',
+                      textAlign: TextAlign.center,
+                    ),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: retry,
+                          child: const Text('Tentar novamente'),
+                        ),
+                        TextButton(
+                          onPressed: widget.onExpand,
+                          child: const Text('Abrir transmissão'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             );
           }

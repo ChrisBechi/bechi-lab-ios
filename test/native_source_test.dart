@@ -227,7 +227,11 @@ void main() {
           await expectLater(
             session.open(),
             throwsA(
-              isA<ApiFailure>().having((e) => e.code, 'code', 'NATIVE_SOURCE'),
+              isA<ApiFailure>().having(
+                (e) => e.code,
+                'code',
+                'LIVE_PLAYER_REQUIRED',
+              ),
             ),
           );
         } finally {

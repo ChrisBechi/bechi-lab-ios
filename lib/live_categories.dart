@@ -18,6 +18,17 @@ const liveSections = [
   "Adultos",
   "Outros canais",
 ];
+
+// Keep the provider and its published variant visible when several options
+// belong to the same channel. The selected id is never substituted.
+String channelSourceLabel(Item channel) {
+  final name = '${channel['name'] ?? ''}'.trim();
+  final provider = '${channel['source_label'] ?? ''}'.trim();
+  if (provider.isEmpty) return name;
+  if (name.isEmpty || name == provider) return provider;
+  return '$name — $provider';
+}
+
 String channelKey(Item c) {
   var id = (c['guide_id'] ?? c['variant_of'] ?? c['id'])
       .toString()

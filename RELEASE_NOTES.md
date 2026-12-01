@@ -1,5 +1,5 @@
-Build 25: corrige a abertura da C7 no iOS e a troca de episódio no iOS e no Android. O app aguarda o Service Worker oficial da fonte antes de ler o vídeo e recarrega o documento ao abrir outro episódio.
+Build 26: distingue principal, alternativo e extra no seletor de canais ao vivo. A prévia informa erros do motor de vídeo e permite tentar novamente ou abrir a transmissão. As fontes que exigem um player incorporado mostram uma mensagem de incompatibilidade, sem troca automática da opção escolhida.
 
-Mantém a maior qualidade disponível, os controles Flutter e o motor nativo libmpv/FFmpeg. Trata o encerramento de leituras pendentes durante a troca de episódio, preserva a preparação de magnet nos detalhes e inicia os vídeos com as legendas desativadas.
+O servidor passa a preparar o HLS publicado do Premiere Alternativo, preservando a fonte e validando os mesmos CDNs e caminhos do SporTV Alternativo. Todas as opções continuam disponíveis. Mantém as correções da C7, os controles Flutter, as legendas inicialmente desativadas e a preparação de magnet nos detalhes.
 
 IPA ARM64 sem assinatura para reassinar no SideStore.

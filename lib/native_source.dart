@@ -157,8 +157,8 @@ class NativeSourceSession {
       }
       if (p['mode'] == 'iframe') {
         throw const ApiFailure(
-          'NATIVE_SOURCE',
-          'Esta fonte ainda precisa fornecer uma URL de vídeo ao player nativo.',
+          'LIVE_PLAYER_REQUIRED',
+          'Esta opção exige o player da origem e não é compatível com este player. Escolha outra fonte da transmissão.',
         );
       }
       _deadline?.cancel();
