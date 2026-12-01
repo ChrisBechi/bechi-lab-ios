@@ -97,7 +97,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
             self.diagnostic("read_failure", ["code": failure]); self.fail(result, failure); return
           }
           if let status = payload["status"] as? Int, ![200,206,416].contains(status) {
-            self.diagnostic("read_response", ["status": status]);result(["status": status]); return
+            self.diagnostic("read_response", ["status": status, "provider_registered": payload["provider_registered"] ?? false, "provider_metadata": payload["provider_metadata"] ?? false, "native_fetch": payload["native_fetch"] ?? false, "response_host": payload["response_host"] ?? ""]);result(["status": status]); return
           }
           guard let encoded = payload["data"] as? String, encoded.utf8.count <= 23000000,
                 let bytes = Data(base64Encoded: encoded), bytes.count <= 16777216 else { self.fail(result, "SOURCE_READ"); return }

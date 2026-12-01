@@ -109,7 +109,10 @@
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 25000);
     try {
       const response = await fetch(providerAddresses.get(url) || url, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: range ? {Range: range} : {}, signal: controller.signal});
-      if (![200, 206, 416].includes(response.status)) return {status: response.status};
+      if (![200, 206, 416].includes(response.status)) return {status: response.status,
+        provider_registered: providerAddresses.has(url), provider_metadata: (providerAddresses.get(url) || '').includes('#'),
+        native_fetch: /\[native code\]/.test(String(window.fetch)),
+        response_host: (() => { try { return new URL(response.url).hostname; } catch { return ''; } })()};
       const reader = response.body?.getReader(), chunks = []; let length = 0;
       if (reader) try { for (;;) { const part = await reader.read(); if (part.done) break; if ((length += part.value.length) > 16777216) throw Error('SOURCE_SIZE'); chunks.push(part.value); } } finally { await reader.cancel(); }
       const bytes = new Uint8Array(length); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }

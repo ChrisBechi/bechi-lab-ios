@@ -287,13 +287,33 @@ class HostedSource {
     // A lower-quality variant must not delay or prevent opening the best one.
     // Discover its length only if the user actually chooses that quality.
     if (!playlist) {
-      await _ensureSize(
-        _resources.entries
-            .firstWhere(
-              (entry) => _local(entry.key).toString() == variants.first['url'],
-            )
-            .key,
-      );
+      try {
+        await _ensureSize(
+          _resources.entries
+              .firstWhere(
+                (entry) =>
+                    _local(entry.key).toString() == variants.first['url'],
+              )
+              .key,
+        );
+      } on ApiFailure catch (error) {
+        if (kDebugMode) {
+          for (final row in variants.skip(1)) {
+            final id = Uri.parse(row['url'] as String).pathSegments.last;
+            try {
+              await _ensureSize(id);
+              debugPrint(
+                'NATIVE_HOSTED_DIAGNOSTIC ${jsonEncode({'stage': 'variant_probe', 'height': row['height'], 'ready': true})}',
+              );
+            } on ApiFailure catch (failure) {
+              debugPrint(
+                'NATIVE_HOSTED_DIAGNOSTIC ${jsonEncode({'stage': 'variant_probe', 'height': row['height'], 'code': failure.code})}',
+              );
+            }
+          }
+        }
+        rethrow;
+      }
     }
     return HostedPlayback(
       Uri.parse(variants.first['url'] as String),
