@@ -1,12 +1,58 @@
 import 'package:bechi_player_prototype/player_controls.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
+import 'package:bechi_player_prototype/live_presentation.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'native_source_test.dart' show MemorySessionStore;
 
 void main() {
+  testWidgets('one live source hides both preview and player selectors', (
+    tester,
+  ) async {
+    for (final count in [1, 2]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                LivePlayerActions(
+                  sourceLabel: 'Fonte principal',
+                  sourceCount: count,
+                  playing: true,
+                  onSource: () {},
+                  onPlay: () {},
+                  onRefresh: () {},
+                ),
+                Expanded(
+                  child: LiveChannelOverview(
+                    name: 'Canal',
+                    preview: const SizedBox(height: 120),
+                    sources: const Text('Seletor da prévia'),
+                    sourceCount: count,
+                    programs: const [],
+                    onWatch: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const Key('live-source')),
+        count == 1 ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text('Seletor da prévia'),
+        count == 1 ? findsNothing : findsOneWidget,
+      );
+      expect(find.byKey(const Key('play-pause')), findsOneWidget);
+      expect(find.byKey(const Key('live-watch')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
   testWidgets(
     'TV controls fit a compact landscape screen and show remaining time',
     (tester) async {

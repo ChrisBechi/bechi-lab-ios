@@ -185,19 +185,21 @@ class LivePlayerActions extends StatelessWidget {
   const LivePlayerActions({
     super.key,
     required this.sourceLabel,
+    required this.sourceCount,
     required this.playing,
     this.onSource,
     this.onPlay,
     this.onRefresh,
   });
   final String sourceLabel;
+  final int sourceCount;
   final bool playing;
   final VoidCallback? onSource, onPlay, onRefresh;
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      if (onSource != null)
+      if (onSource != null && sourceCount > 1)
         ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: (MediaQuery.sizeOf(context).width * .28).clamp(

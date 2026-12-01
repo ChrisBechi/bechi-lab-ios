@@ -34,9 +34,10 @@ struct HostedPreparationBudget {
 }
 
 enum HostedDocumentPolicy {
-  /// Turnstile creates local child documents. These are never external windows
-  /// or a replacement for the app's top-level source shell.
-  static func allowsLocalFrame(_ url: URL, mainFrame: Bool) -> Bool {
-    !mainFrame && ["about:blank", "about:srcdoc"].contains(url.absoluteString)
+  /// A bundled app bootstrap may start blank; widgets may create child pages.
+  /// Neither permits external windows or other top-level navigation.
+  static func allowsLocalFrame(_ url: URL, mainFrame: Bool, appBootstrap: Bool = false) -> Bool {
+    if mainFrame { return appBootstrap && url.absoluteString == "about:blank" }
+    return ["about:blank", "about:srcdoc"].contains(url.absoluteString)
   }
 }

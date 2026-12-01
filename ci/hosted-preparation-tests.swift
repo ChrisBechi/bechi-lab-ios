@@ -34,6 +34,8 @@ struct HostedPreparationChecks {
     for address in ["javascript:alert(1)", "data:text/html,example", "file:///tmp/example", "https://foreign.example/", "about:settings"] {
       check(!HostedDocumentPolicy.allowsLocalFrame(URL(string: address)!, mainFrame: false), "Local frame support must not authorize other destinations")
     }
+    check(HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:blank")!, mainFrame: true, appBootstrap: true), "The app's bundled bootstrap can initialize without a remote server")
+    check(!HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:srcdoc")!, mainFrame: true, appBootstrap: true), "An embedded widget still cannot replace the app bootstrap")
     print("Hosted iOS checks passed: \(checks)")
   }
 }

@@ -386,8 +386,7 @@ class LiveChannelOverview extends StatelessWidget {
               channelSelector!,
               const SizedBox(height: 10),
             ],
-            sources,
-            const SizedBox(height: 12),
+            if (sourceCount > 1) ...[sources, const SizedBox(height: 12)],
             FilledButton.icon(
               key: const Key('live-watch'),
               onPressed: onWatch,

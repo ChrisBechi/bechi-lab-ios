@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'catalog.dart';
@@ -6,6 +7,9 @@ import 'web_mobile_style.dart';
 import 'package:media_kit/media_kit.dart';
 import 'bechi_api.dart';
 import 'brand_splash.dart';
+import 'server_connection.dart';
+import 'server_settings.dart';
+import 'dart:async';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,24 +21,98 @@ Future<void> main() async {
 }
 
 class BechiNativeApp extends StatefulWidget {
-  const BechiNativeApp({super.key, this.api});
+  const BechiNativeApp({
+    super.key,
+    this.api,
+    this.connectionStore,
+    this.apiFactory,
+    this.connectionCheck = checkServerConnection,
+  });
   final BechiApi? api;
+  final ConnectionStore? connectionStore;
+  final BechiApi Function(ServerConnection)? apiFactory;
+  final Future<void> Function(ServerConnection) connectionCheck;
   @override
   State<BechiNativeApp> createState() => _BechiNativeAppState();
 }
 
 class _BechiNativeAppState extends State<BechiNativeApp> {
-  late final api = widget.api ?? BechiApi();
-  late Future<bool> restored = api.restore();
+  late BechiApi api;
+  late Future<bool> restored;
+  late final connectionStore =
+      widget.connectionStore ?? NativeConnectionStore();
+  GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+  BechiApi createApi(ServerConnection connection) =>
+      widget.apiFactory?.call(connection) ?? BechiApi(connection: connection);
+  @override
+  void initState() {
+    super.initState();
+    api = widget.api ?? BechiApi();
+    restored = initialize();
+  }
+
+  Future<bool> initialize() async {
+    if (widget.api == null) {
+      final connection = await connectionStore.read();
+      if (!mounted) return false;
+      final old = api;
+      setState(() => api = createApi(connection));
+      old.dispose();
+    }
+    return api.restore();
+  }
+
+  void openServerSettings() {
+    final context = navigatorKey.currentContext;
+    final navigator = navigatorKey.currentState;
+    if (context == null || navigator == null) return;
+    Widget page(BuildContext _) => ServerSettingsPage(
+      connection: api.connection,
+      onApply: applyConnection,
+      check: widget.connectionCheck,
+    );
+    navigator.push(
+      Theme.of(context).platform == TargetPlatform.iOS
+          ? CupertinoPageRoute<void>(builder: page)
+          : MaterialPageRoute<void>(builder: page),
+    );
+  }
+
+  Future<void> applyConnection(ServerConnection connection) async {
+    try {
+      await connectionStore.write(connection);
+    } catch (_) {
+      throw const FormatException(
+        'Não foi possível salvar a conexão neste aparelho. Tente novamente.',
+      );
+    }
+    final previous = api;
+    await previous.closeSessions();
+    if (!mounted) return;
+    setState(() {
+      api = createApi(connection);
+      navigatorKey = GlobalKey<NavigatorState>();
+      restored = api.restore();
+    });
+    previous.dispose();
+  }
+
   @override
   void dispose() {
-    api.dispose();
+    final previous = api;
+    unawaited(previous.closeSessions().whenComplete(previous.dispose));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Bechi Flix',
+    navigatorKey: navigatorKey,
+    builder: (_, child) => ServerScope(
+      connection: api.connection,
+      openSettings: openServerSettings,
+      child: child!,
+    ),
     locale: const Locale('pt', 'BR'),
     supportedLocales: const [Locale('pt', 'BR')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -61,11 +139,12 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
       future: restored,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const BrandSplash();
+          return BrandSplash(onSettings: openServerSettings);
         }
         if (snapshot.hasError) {
           return BrandSplash(
             failed: true,
+            onSettings: openServerSettings,
             onRetry: () => setState(() {
               restored = api.restore();
             }),
@@ -259,6 +338,20 @@ class _NativeLoginState extends State<NativeLogin> {
                         ),
                       ),
                     ),
+                    if (ServerScope.maybeOf(context) case final server?) ...[
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        key: const Key('login-server-settings'),
+                        onPressed: busy ? null : server.openSettings,
+                        icon: Icon(
+                          server.connection.isLocal
+                              ? Icons.computer
+                              : Icons.cloud_outlined,
+                          size: 18,
+                        ),
+                        label: Text('Servidor: ${server.connection.label}'),
+                      ),
+                    ],
                   ],
                 ),
               ),

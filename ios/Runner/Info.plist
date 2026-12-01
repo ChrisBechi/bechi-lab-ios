@@ -26,6 +26,13 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Conectar ao seu PC para acessar o catálogo e reproduzir vídeos pelo servidor local do Bechi Flix.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>bechi-flix.137-131-229-110.sslip.io</string>

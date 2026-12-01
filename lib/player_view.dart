@@ -1004,8 +1004,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                     ),
                                     LivePlayerActions(
                                       sourceLabel: selectedFeed.label,
+                                      sourceCount: liveFeeds.length,
                                       playing: state.playing,
-                                      onSource: liveFeeds.isNotEmpty
+                                      onSource: liveFeeds.length > 1
                                           ? chooseLiveFeed
                                           : null,
                                       onPlay: ready ? player.playOrPause : null,

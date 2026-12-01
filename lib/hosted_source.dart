@@ -44,6 +44,7 @@ class HostedSource {
     HostedInvoke? invoke,
     Future<bool> Function(Uri)? publicAddress,
     this.onStatus,
+    this.bundledShell = false,
     this.readRetryDelay = const Duration(milliseconds: 500),
   }) : _invoke = invoke ?? _platform,
        _publicAddress = publicAddress ?? _resolvePublic;
@@ -51,6 +52,7 @@ class HostedSource {
   static bool _callbacks = false;
   static final _listeners = <String, void Function(String)>{};
   final void Function(String)? onStatus;
+  final bool bundledShell;
   final Duration readRetryDelay;
   final HostedInvoke _invoke;
   final Future<bool> Function(Uri) _publicAddress;
@@ -237,6 +239,7 @@ class HostedSource {
         'bridge': ?bridge,
         'url': url,
         'kind': kind,
+        'bundledShell': bundledShell,
         'expectedTitle': title,
         'season': season,
         'episode': episode,

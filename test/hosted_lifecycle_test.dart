@@ -11,9 +11,11 @@ void main() {
       final started = Completer<void>();
       final reply = Completer<Map<String, dynamic>?>();
       final source = HostedSource(
+        bundledShell: true,
         invoke: (method, args) async {
           if (method == 'close') return null;
           expect(method, 'prepare');
+          expect(args?['bundledShell'], true);
           started.complete();
           return reply.future;
         },

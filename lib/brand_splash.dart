@@ -4,9 +4,15 @@ import 'package:flutter/services.dart';
 /// The platform launch screens show the same mark before Flutter's first frame.
 /// This surface stays only while the real session initialization is pending.
 class BrandSplash extends StatelessWidget {
-  const BrandSplash({super.key, this.failed = false, this.onRetry});
+  const BrandSplash({
+    super.key,
+    this.failed = false,
+    this.onRetry,
+    this.onSettings,
+  });
   final bool failed;
   final VoidCallback? onRetry;
+  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -129,6 +135,19 @@ class BrandSplash extends StatelessWidget {
                 ),
               ),
             ),
+            if (onSettings != null)
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: 12,
+                child: SafeArea(
+                  child: TextButton.icon(
+                    onPressed: onSettings,
+                    icon: const Icon(Icons.dns_outlined, size: 18),
+                    label: const Text('Escolher servidor'),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

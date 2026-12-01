@@ -203,6 +203,7 @@ void main() {
                     child: Text('SporTV 1', style: TextStyle(fontSize: 18)),
                   ),
                   LivePlayerActions(
+                    sourceCount: 2,
                     sourceLabel: 'SporTV 1 (Alternativo) — RedeCanais TV',
                     playing: true,
                     onSource: () => source = true,

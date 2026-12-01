@@ -104,6 +104,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         cancelReads("SOURCE_REPLACED")
         dismissConfirmation()
         target = JSONObject().put("epoch", epoch).put("kind", kind).put("url", address).put("root", root)
+            .put("bundledShell", kind == "c7" && args["bundledShell"] == true)
             .put("expectedTitle", title).put("movie", movie)
             .put("season", if (kind == "superflix") if (movie) 0 else parts[2].toInt() else (args["season"] as? Number)?.toInt() ?: 1)
             .put("episode", if (kind == "superflix") if (movie) 0 else parts[3].toInt() else (args["episode"] as? Number)?.toInt() ?: 1)
@@ -180,6 +181,11 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
 
     private fun loadShell() {
         val root = target.optString("root")
+        if (target.optString("kind") == "c7" && target.optBoolean("bundledShell")) {
+            val html = "<!doctype html><html><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;background:#0b1018}iframe{border:0;width:100%;height:100%}</style><iframe title='Conexão da fonte' src='$root' allow='autoplay; encrypted-media'></iframe></html>"
+            web?.loadDataWithBaseURL("$origin/native-source-shell.html", html, "text/html", "UTF-8", null)
+            return
+        }
         web?.loadUrl(Uri.parse("$origin/native-source-shell.html").buildUpon().appendQueryParameter("request", target.optString("epoch")).fragment(root).build().toString())
     }
 

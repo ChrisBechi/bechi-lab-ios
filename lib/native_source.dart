@@ -33,7 +33,10 @@ class NativeSourceSession {
     this.lookupFailed = _lookupFailed,
     this.pollInterval = const Duration(seconds: 2),
     this.preparationTimeout = const Duration(minutes: 4),
-  });
+  }) {
+    _unregister = api.trackSession(close);
+  }
+  void Function()? _unregister;
   final BechiApi api;
   final SourceCase source;
   void Function(String) onStatus;
@@ -204,7 +207,11 @@ class NativeSourceSession {
     for (;;) {
       try {
         _checkDeadline();
-        p = jsonMap(await _request('playback/$_stream?delivery=native'));
+        p = jsonMap(
+          await _request(
+            'playback/$_stream${api.connection.isLocal ? '' : '?delivery=native'}',
+          ),
+        );
         break;
       } on ApiFailure catch (e) {
         if (source.id == 'c7' &&
@@ -225,7 +232,13 @@ class NativeSourceSession {
         await scope.delay(pollInterval);
       }
     }
-    var url = Uri.parse('${p['url']}');
+    var url = api.mediaUri('${p['url']}');
+    if (api.connection.isLocal && url.host == 'superflixapi.boats') {
+      throw const ApiFailure(
+        'LOCAL_SOURCE',
+        'O PC não disponibilizou o vídeo da SuperFlix. Confira se o conector local está iniciado no PC.',
+      );
+    }
     if (url.host == 'abyssplayer.com' || url.host == 'superflixapi.boats') {
       final abyss = url.host == 'abyssplayer.com';
       // A catalog episode can map to a different number in its provider's
@@ -245,7 +258,10 @@ class NativeSourceSession {
             ? 'Preparando o vídeo…'
             : 'Abrindo a SuperFlix pela rede deste aparelho…',
       );
-      _hosted ??= HostedSource(onStatus: onStatus);
+      _hosted ??= HostedSource(
+        onStatus: onStatus,
+        bundledShell: api.connection.isLocal,
+      );
       try {
         late HostedPlayback local;
         for (var attempt = 0; ; attempt++) {
@@ -279,7 +295,10 @@ class NativeSourceSession {
             // media address between metadata and the first range request.
             await _hosted!.close();
             scope.check();
-            _hosted = HostedSource(onStatus: onStatus);
+            _hosted = HostedSource(
+              onStatus: onStatus,
+              bundledShell: api.connection.isLocal,
+            );
             onStatus('Atualizando a conexão com o vídeo…');
           }
         }
@@ -316,7 +335,7 @@ class NativeSourceSession {
         onStatus('Esta rede não localizou a SuperFlix. Conectando pelo Bechi…');
         p = jsonMap(await _request('playback/$_stream'));
         final raw = Uri.tryParse('${p['url']}');
-        final origin = Uri.parse(bechiOrigin);
+        final origin = Uri.parse(api.origin);
         final delivery = raw == null ? null : origin.resolveUri(raw);
         if (delivery == null ||
             delivery.scheme != origin.scheme ||
@@ -332,7 +351,7 @@ class NativeSourceSession {
         }
         p = {...p, 'url': delivery.toString()};
       }
-      url = Uri.parse('${p['url']}');
+      url = api.mediaUri('${p['url']}');
     }
     if (source.id.startsWith('superflix-') &&
         url.path.startsWith('/api/v1/superflix/start/')) {
@@ -373,7 +392,7 @@ class NativeSourceSession {
 
   NativePlayback _playback(Map<String, dynamic> p, {bool live = false}) {
     final raw = '${p['url'] ?? ''}';
-    final url = Uri.tryParse(raw.startsWith('/') ? '$bechiOrigin$raw' : raw);
+    final url = raw.isEmpty ? null : api.mediaUri(raw);
     if (url == null ||
         !acceptsMediaUri(url) ||
         url.userInfo.isNotEmpty ||
@@ -394,8 +413,18 @@ class NativeSourceSession {
       position: Duration(
         milliseconds: (p['position_ms'] as num?)?.toInt() ?? 0,
       ),
-      metadata: p,
-      variants: jsonRows(p['variants']),
+      metadata: {
+        ...p,
+        'url': url.toString(),
+        'variants': [
+          for (final v in jsonRows(p['variants']))
+            {...v, 'url': api.mediaUri('${v['url']}').toString()},
+        ],
+      },
+      variants: [
+        for (final v in jsonRows(p['variants']))
+          {...v, 'url': api.mediaUri('${v['url']}').toString()},
+      ],
       isLive: live,
     );
   }
@@ -731,6 +760,8 @@ class NativeSourceSession {
   }
 
   Future<void> close() async {
+    _unregister?.call();
+    _unregister = null;
     if (_closed) return;
     _closed = true;
     _heartbeat?.cancel();
@@ -822,7 +853,7 @@ class NativeSourceSession {
       );
       _original = null;
     }
-    if (uri.origin == bechiOrigin && uri.path.endsWith('/original.mkv')) {
+    if (uri.origin == api.origin && uri.path.endsWith('/original.mkv')) {
       final deadline = DateTime.now().add(preparationTimeout);
       for (;;) {
         scope.check();
@@ -853,7 +884,9 @@ class NativeSourceSession {
   }
 
   bool acceptsMediaUri(Uri uri) =>
-      uri.scheme == 'https' || _hosted?.owns(uri) == true;
+      uri.scheme == 'https' ||
+      api.connection.acceptsLocalMedia(uri) ||
+      _hosted?.owns(uri) == true;
   String? nextStreamId(String streamId) {
     final available = seasons
         .expand((s) => jsonRows(s['episodes']))

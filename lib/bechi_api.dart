@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'source_case.dart';
+import 'server_connection.dart';
 
 class ApiFailure implements Exception {
   const ApiFailure(this.code, this.message, {this.status = 0});
@@ -61,8 +62,12 @@ abstract class SessionStore {
 }
 
 class NativeSessionStore implements SessionStore {
+  NativeSessionStore({String origin = bechiOrigin})
+    : _key = origin == bechiOrigin
+          ? 'bechi_native_session'
+          : 'bechi_native_session_${base64Url.encode(utf8.encode(origin)).replaceAll('=', '')}';
   static const _storage = FlutterSecureStorage();
-  static const _key = 'bechi_native_session';
+  final String _key;
   @override
   Future<String?> read() => _storage.read(key: _key);
   @override
@@ -83,8 +88,36 @@ class BechiApi {
   Map<String, dynamic> preferences = {};
   Future<Map<String, dynamic>> readPreferences() async =>
       preferences = jsonMap(await request('me/preferences'));
-  BechiApi({SessionStore? store, this.transport})
-    : store = store ?? NativeSessionStore();
+  BechiApi({SessionStore? store, this.transport, ServerConnection? connection})
+    : connection = connection ?? ServerConnection(),
+      store =
+          store ??
+          NativeSessionStore(origin: connection?.origin ?? bechiOrigin);
+  final ServerConnection connection;
+  String get origin => connection.origin;
+  final _sessions = <Future<void> Function()>{};
+  void Function() trackSession(Future<void> Function() close) {
+    _sessions.add(close);
+    return () => _sessions.remove(close);
+  }
+
+  Future<void> closeSessions() async {
+    final sessions = _sessions.toList();
+    try {
+      await Future.wait(
+        sessions.map((close) async {
+          try {
+            await close();
+          } catch (_) {}
+        }),
+      ).timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      // The server also expires abandoned playback leases.
+    }
+    _sessions.clear();
+  }
+
+  Uri mediaUri(String raw) => connection.mediaUri(raw);
   final SessionStore store;
   final ApiTransport? transport;
   final HttpClient _http = HttpClient()
@@ -150,12 +183,12 @@ class BechiApi {
     try {
       final request = await _http.openUrl(
         method,
-        Uri.parse('$bechiOrigin/api/v1/$path'),
+        Uri.parse('$origin/api/v1/$path'),
       );
       active = request;
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      request.headers.set('Origin', bechiOrigin);
+      request.headers.set('Origin', origin);
       if (_cookie != null) request.cookies.add(Cookie('cine_device', _cookie!));
       if (body != null) {
         request.headers.contentType = ContentType.json;
@@ -259,7 +292,11 @@ class BechiApi {
   }
 
   Map<String, String> mediaHeaders(Uri url) {
-    if (url.origin == bechiOrigin &&
+    if (url.hasAuthority &&
+        ['http', 'https'].contains(url.scheme) &&
+        url.userInfo.isEmpty &&
+        !url.hasFragment &&
+        url.origin == origin &&
         _cookie != null &&
         (url.path.startsWith('/api/v1/torrent/') ||
             url.path.startsWith('/api/v1/superflix/'))) {
@@ -269,7 +306,7 @@ class BechiApi {
   }
 
   Future<Map<String, dynamic>> mediaState(Uri uri, {CancelScope? scope}) {
-    if (uri.origin != bechiOrigin || !uri.path.startsWith('/api/v1/')) {
+    if (uri.origin != origin || !uri.path.startsWith('/api/v1/')) {
       throw const ApiFailure('PATH', 'Endereço de preparação inválido.');
     }
     return envelope(
@@ -279,7 +316,7 @@ class BechiApi {
   }
 
   Future<void> prepareMedia(Uri uri, {CancelScope? scope}) async {
-    if (uri.origin != bechiOrigin || !uri.path.startsWith('/api/v1/')) {
+    if (uri.origin != origin || !uri.path.startsWith('/api/v1/')) {
       throw const ApiFailure('PATH', 'Endereço de preparação inválido.');
     }
     await envelope(

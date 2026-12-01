@@ -14,6 +14,7 @@ import 'player_view.dart';
 import 'source_case.dart';
 import 'native_source.dart';
 import 'torrent_preparation.dart';
+import 'server_connection.dart';
 part 'title_details.dart';
 part 'live_guide.dart';
 part 'live_categories.dart';
@@ -167,9 +168,8 @@ class Art extends StatelessWidget {
       color: const Color(0xff192635),
       child: Center(child: Icon(fallbackIcon, color: Colors.white38)),
     );
-    final uri = path is String && path.isNotEmpty
-        ? Uri.tryParse(bechiOrigin)?.resolve(path)
-        : null;
+    final uri = (ServerScope.maybeOf(context)?.connection ?? ServerConnection())
+        .artworkUri(path);
     if (uri == null || !['https', 'http'].contains(uri.scheme)) return missing;
     return Image.network(
       uri.toString(),

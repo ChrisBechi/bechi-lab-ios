@@ -186,6 +186,7 @@ void main() {
       await tester.tap(find.text('Uma série'));
       await tester.pumpAndSettle();
       expect(find.text('T1 EP 1 - Piloto'), findsOneWidget);
+      expect(find.text('Fonte'), findsNothing);
       expect(find.text('EP 1 · Piloto'), findsNothing);
       await tester.ensureVisible(find.text('Mais episódios'));
       await tester.tap(find.text('Mais episódios'));

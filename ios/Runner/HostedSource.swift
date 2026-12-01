@@ -164,6 +164,13 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   }
   private func loadSourceShell() {
     guard let root = target["root"] as? String, let epoch = target["epoch"] as? String else { return }
+    if target["kind"] as? String == "c7", target["bundledShell"] as? Bool == true {
+      // Local mode must not fetch its bootstrap document from the Oracle VM.
+      // The only frame address here already passed the strict provider guard.
+      let html = "<!doctype html><html><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;background:#0b1018}iframe{border:0;width:100%;height:100%}</style><iframe title='Conexão da fonte' src='\(root)' allow='autoplay; encrypted-media'></iframe></html>"
+      web?.loadHTMLString(html, baseURL: URL(string: origin + "/native-source-shell.html"))
+      return
+    }
     var shell = URLComponents(string: origin + "/native-source-shell.html")!
     // Rebuild the fragment: the shell removes it from its address after loading.
     // A plain reload would otherwise lose the embedded provider document.
@@ -267,7 +274,8 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
 
   func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard navigationAction.targetFrame != nil, let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-    if HostedDocumentPolicy.allowsLocalFrame(url, mainFrame: navigationAction.targetFrame?.isMainFrame == true) {
+    let appBootstrap = target["kind"] as? String == "c7" && target["bundledShell"] as? Bool == true && navigationAction.navigationType == .other
+    if HostedDocumentPolicy.allowsLocalFrame(url, mainFrame: navigationAction.targetFrame?.isMainFrame == true, appBootstrap: appBootstrap) {
       decisionHandler(.allow); return
     }
     guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil, let host = url.host else { decisionHandler(.cancel); return }
