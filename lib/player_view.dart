@@ -1002,40 +1002,19 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                         ],
                                       ),
                                     ),
-                                    IconButton(
-                                      key: const Key('play-pause'),
-                                      tooltip: state.playing
-                                          ? 'Pausar transmissão'
-                                          : 'Reproduzir transmissão',
-                                      onPressed: ready
-                                          ? player.playOrPause
+                                    LivePlayerActions(
+                                      sourceLabel: selectedFeed.label,
+                                      playing: state.playing,
+                                      onSource: liveFeeds.isNotEmpty
+                                          ? chooseLiveFeed
                                           : null,
-                                      icon: Icon(
-                                        state.playing
-                                            ? Icons.pause
-                                            : Icons.play_arrow,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Atualizar transmissão',
-                                      onPressed: busy
+                                      onPlay: ready ? player.playOrPause : null,
+                                      onRefresh: busy
                                           ? null
                                           : () => tuneLive(selectedFeed),
-                                      icon: const Icon(Icons.refresh),
                                     ),
                                   ],
                                 ),
-                                if (liveFeeds.length > 1)
-                                  OutlinedButton.icon(
-                                    key: const Key('live-source'),
-                                    onPressed: chooseLiveFeed,
-                                    icon: const Icon(Icons.expand_more),
-                                    label: Text(
-                                      selectedFeed.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
                               ],
                             )
                           : Column(
@@ -1045,6 +1024,13 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                 PlayerHeading(
                                   title: title,
                                   episode: epLabel,
+                                  connection:
+                                      widget.source.sourceType == 'torrent'
+                                      ? TorrentSignal(
+                                          status: torrentStatus,
+                                          showBuffer: false,
+                                        )
+                                      : null,
                                   onBack: leave,
                                   onRestart: ready
                                       ? () async {
@@ -1058,8 +1044,6 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                       : null,
                                   onOptions: ready ? chooseOptions : null,
                                 ),
-                                if (widget.source.sourceType == 'torrent')
-                                  TorrentSignal(status: torrentStatus),
                               ],
                             ),
                     ),

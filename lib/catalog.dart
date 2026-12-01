@@ -6,6 +6,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'bechi_api.dart';
 import 'channel_preview.dart';
+import 'live_presentation.dart';
 import 'ios_catalog_tabs.dart';
 import 'web_mobile_style.dart';
 import 'expandable_synopsis.dart';
@@ -149,14 +150,22 @@ Widget actionButton(BuildContext context, String label, VoidCallback? action) =>
     : FilledButton(onPressed: action, child: Text(label));
 
 class Art extends StatelessWidget {
-  const Art(this.path, {super.key, this.alignment = Alignment.center});
+  const Art(
+    this.path, {
+    super.key,
+    this.alignment = Alignment.center,
+    this.fit = BoxFit.cover,
+    this.fallbackIcon = Icons.movie_outlined,
+  });
   final Alignment alignment;
+  final BoxFit fit;
+  final IconData fallbackIcon;
   final dynamic path;
   @override
   Widget build(BuildContext context) {
-    const missing = ColoredBox(
-      color: Color(0xff192635),
-      child: Center(child: Icon(Icons.movie_outlined, color: Colors.white38)),
+    final missing = ColoredBox(
+      color: const Color(0xff192635),
+      child: Center(child: Icon(fallbackIcon, color: Colors.white38)),
     );
     final uri = path is String && path.isNotEmpty
         ? Uri.tryParse(bechiOrigin)?.resolve(path)
@@ -164,7 +173,7 @@ class Art extends StatelessWidget {
     if (uri == null || !['https', 'http'].contains(uri.scheme)) return missing;
     return Image.network(
       uri.toString(),
-      fit: BoxFit.cover,
+      fit: fit,
       alignment: alignment,
       errorBuilder: (_, _, _) => missing,
     );

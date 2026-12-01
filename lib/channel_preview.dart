@@ -6,6 +6,7 @@ import 'bechi_api.dart';
 import 'native_engine.dart';
 import 'native_source.dart';
 import 'source_case.dart';
+import 'live_presentation.dart';
 
 class ChannelPreview extends StatefulWidget {
   const ChannelPreview({
@@ -83,82 +84,22 @@ class ChannelPreviewState extends State<ChannelPreview> {
   }
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 16 / 9,
-    child: ColoredBox(
-      color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Video(controller: controller, controls: NoVideoControls),
-          FutureBuilder(
-            future: ready,
-            builder: (context, snapshot) {
-              if (error != null) {
-                final failure = error;
-                final message = failure is ApiFailure
-                    ? failure.message.replaceAll(
-                        RegExp(r'https?://\S+'),
-                        '[origem]',
-                      )
-                    : 'Não foi possível carregar a prévia desta fonte.';
-                return ColoredBox(
-                  color: Colors.black,
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(message, textAlign: TextAlign.center),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            children: [
-                              TextButton(
-                                onPressed: retry,
-                                child: const Text('Tentar novamente'),
-                              ),
-                              TextButton(
-                                onPressed: widget.onExpand,
-                                child: const Text('Abrir transmissão'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(
-                  child: CircularProgressIndicator.adaptive(),
-                );
-              }
-              return Semantics(
-                label: 'Abrir transmissão em tela cheia',
-                button: true,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onExpand,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const Align(
-                        alignment: Alignment.bottomRight,
-                        child: Padding(
-                          padding: EdgeInsets.all(10),
-                          child: Icon(Icons.fullscreen),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => FutureBuilder(
+    future: ready,
+    builder: (context, snapshot) {
+      final failure = error;
+      final message = failure == null
+          ? null
+          : failure is ApiFailure
+          ? failure.message.replaceAll(RegExp(r'https?://\S+'), '[origem]')
+          : 'Não foi possível carregar a prévia desta fonte.';
+      return LivePreviewFrame(
+        video: Video(controller: controller, controls: NoVideoControls),
+        loading: snapshot.connectionState != ConnectionState.done,
+        errorMessage: message,
+        onExpand: widget.onExpand,
+        onRetry: retry,
+      );
+    },
   );
 }

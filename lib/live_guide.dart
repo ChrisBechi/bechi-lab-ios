@@ -372,83 +372,96 @@ class _ChannelGuideState extends State<ChannelGuide> {
             .where((p) => p.isNotEmpty)
             .firstOrNull ??
         <Item>[];
-    final upcoming = programs.where((p) {
-      final ends = DateTime.tryParse(p['end'] ?? p['start'] ?? '');
-      return ends != null && ends.isAfter(now);
-    }).toList();
+    final item = widget.sources[selected];
     return AdaptivePage(
-      title: Text(widget.name),
-      body: ListView(
-        children: [
-          if (!inPlayer)
-            ChannelPreview(
-              key: ValueKey(source.liveId),
-              api: widget.api,
-              source: source,
-              onExpand: expand,
-              createPlayer: widget.previewPlayerFactory,
-            ),
-          if (feeds.length > 1)
-            ListTile(
-              title: const Text('Canal'),
-              subtitle: DropdownButton<String>(
-                isExpanded: true,
-                value: feed,
-                items: [
-                  for (final e in feeds.entries)
-                    DropdownMenuItem(
-                      value: e.key,
-                      child: Text(widget.sources[e.value]['name']),
-                    ),
-                ],
-                onChanged: (key) {
-                  if (key != null) setState(() => selected = feeds[key]!);
-                },
+      title: const Text('Ao vivo'),
+      body: LiveChannelOverview(
+        name: jsonMap(item['source_group'])['name']?.toString() ?? widget.name,
+        description: item['description'] is String
+            ? item['description'] as String
+            : '',
+        sourceCount: versions.length,
+        logo: Art(
+          '/api/v1/live/art/channel/${item['artwork_id'] ?? item['id']}?v=${item['provider'] != null && item['artwork_id'] == null ? 6 : 5}',
+          fit: BoxFit.contain,
+          fallbackIcon: Icons.live_tv_rounded,
+        ),
+        preview: !inPlayer
+            ? ChannelPreview(
+                key: ValueKey(source.liveId),
+                api: widget.api,
+                source: source,
+                onExpand: expand,
+                createPlayer: widget.previewPlayerFactory,
+              )
+            : const AspectRatio(
+                aspectRatio: 16 / 9,
+                child: ColoredBox(color: Colors.black),
               ),
-            ),
-          if (versions.length > 1)
-            ListTile(
-              title: const Text('Fonte'),
-              subtitle: DropdownButton<int>(
-                isExpanded: true,
-                value: selected,
-                items: [
-                  for (final i in versions)
-                    DropdownMenuItem(
-                      value: i,
-                      child: Text(channelSourceLabel(widget.sources[i])),
-                    ),
-                ],
-                onChanged: (i) {
-                  if (i != null) setState(() => selected = i);
-                },
-              ),
-            ),
-          const Divider(),
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Programação'),
+        channelSelector: feeds.length > 1
+            ? LiveSelectionCard(
+                title: 'Canal',
+                icon: Icons.live_tv_rounded,
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: feed,
+                  dropdownColor: const Color(0xff1b2632),
+                  borderRadius: BorderRadius.circular(14),
+                  icon: const Icon(Icons.expand_more_rounded, size: 21),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 13,
+                    color: Colors.white,
+                  ),
+                  items: [
+                    for (final e in feeds.entries)
+                      DropdownMenuItem(
+                        value: e.key,
+                        child: Text(
+                          widget.sources[e.value]['name'],
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (key) {
+                    if (key != null) setState(() => selected = feeds[key]!);
+                  },
+                ),
+              )
+            : null,
+        sources: LiveSelectionCard(
+          title: 'Fonte da transmissão',
+          icon: Icons.tune_rounded,
+          child: DropdownButton<int>(
+            isExpanded: true,
+            value: selected,
+            dropdownColor: const Color(0xff1b2632),
+            borderRadius: BorderRadius.circular(14),
+            icon: const Icon(Icons.expand_more_rounded, size: 21),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(fontSize: 13, color: Colors.white),
+            itemHeight: 56,
+            items: [
+              for (final i in versions)
+                DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    channelSourceLabel(widget.sources[i]),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (i) {
+              if (i != null) setState(() => selected = i);
+            },
           ),
-          if (upcoming.isEmpty)
-            const ListTile(title: Text('Programação indisponível.')),
-          for (final p in upcoming)
-            ListTile(
-              title: Text(p['title'] ?? ''),
-              subtitle: Text(p['description'] ?? ''),
-              leading: Text(_time(context, p['start'])),
-            ),
-        ],
+        ),
+        programs: programs,
+        now: now,
+        onWatch: expand,
       ),
     );
-  }
-
-  String _time(BuildContext context, dynamic value) {
-    final date = DateTime.tryParse(value?.toString() ?? '');
-    return date == null
-        ? ''
-        : MaterialLocalizations.of(context).formatTimeOfDay(
-            TimeOfDay.fromDateTime(date.toLocal()),
-            alwaysUse24HourFormat: true,
-          );
   }
 }

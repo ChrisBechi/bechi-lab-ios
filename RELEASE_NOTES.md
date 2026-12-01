@@ -1,5 +1,7 @@
-Build 27: inicializa a saída de vídeo antes de abrir a prévia dos canais ao vivo e mantém a superfície montada durante o carregamento. As falhas da API passam a mostrar a causa recebida, incluindo DNS e incompatibilidade com player incorporado. Ao tentar novamente, o erro anterior deixa de cobrir o carregamento.
+Build 28: reorganiza os controles do player. “Opções” fica centralizado logo abaixo do ícone de reiniciar; peers e sinal ficam junto ao título, sem a barra de reserva no player. Nos canais ao vivo, a seleção de fonte fica à esquerda do play.
 
-O servidor passa a preparar o HLS publicado do Premiere Alternativo, preservando a fonte e validando os mesmos CDNs e caminhos do SporTV Alternativo. Todas as opções continuam disponíveis. Mantém as correções da C7, os controles Flutter, as legendas inicialmente desativadas e a preparação de magnet nos detalhes.
+Nova prévia ao vivo com identificação do canal, fontes, ação de assistir e programação organizada em cartões. O programa atual recebe destaque e a ausência de sinopse ou horários é informada de forma clara. As telas de carregamento e erro têm ícones e ações acessíveis. Os logotipos dos canais preservam suas proporções.
+
+Mantém o motor nativo, as legendas inicialmente desativadas e a preparação de magnet nos detalhes. As limitações já identificadas nos provedores continuam existindo; esta versão atualiza a interface e não certifica a disponibilidade de todas as fontes.
 
 IPA ARM64 sem assinatura para reassinar no SideStore.

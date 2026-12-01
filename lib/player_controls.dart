@@ -27,7 +27,10 @@ class PlayerPill extends StatelessWidget {
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         minimumSize: const Size(44, 32),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       onPressed: onPressed,
       child: Row(
@@ -54,10 +57,12 @@ class PlayerHeading extends StatelessWidget {
     this.onRestart,
     this.onNext,
     this.onOptions,
+    this.connection,
   });
   final String title, episode;
   final VoidCallback onBack;
   final VoidCallback? onRestart, onNext, onOptions;
+  final Widget? connection;
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,15 +79,31 @@ class PlayerHeading extends StatelessWidget {
           children: [
             if (onRestart != null)
               IconButton(
+                key: const Key('player-restart'),
                 tooltip: 'Reproduzir do início',
                 onPressed: onRestart,
+                style: IconButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(52, 40),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 icon: const Icon(Icons.replay),
               ),
             if (onOptions != null)
-              PlayerPill(
-                'Opções',
-                onOptions!,
+              TextButton(
                 key: const Key('player-options'),
+                onPressed: onOptions,
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(52, 26),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('Opções'),
               ),
           ],
         ),
@@ -119,9 +140,76 @@ class PlayerHeading extends StatelessWidget {
                   textAlign: TextAlign.right,
                   style: const TextStyle(color: Colors.white, fontSize: 14),
                 ),
+              if (connection != null) ...[
+                const SizedBox(height: 4),
+                DefaultTextStyle.merge(
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                  child: connection!,
+                ),
+              ],
             ],
           ),
         ),
+      ),
+    ],
+  );
+}
+
+class LivePlayerActions extends StatelessWidget {
+  const LivePlayerActions({
+    super.key,
+    required this.sourceLabel,
+    required this.playing,
+    this.onSource,
+    this.onPlay,
+    this.onRefresh,
+  });
+  final String sourceLabel;
+  final bool playing;
+  final VoidCallback? onSource, onPlay, onRefresh;
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (onSource != null)
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width * .28).clamp(
+              120.0,
+              280.0,
+            ),
+          ),
+          child: OutlinedButton.icon(
+            key: const Key('live-source'),
+            onPressed: onSource,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: const Color(0x66303c49),
+              side: const BorderSide(color: Colors.white30),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 40),
+            ),
+            icon: const Icon(Icons.expand_more, size: 18),
+            label: Text(
+              sourceLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ),
+      const SizedBox(width: 6),
+      IconButton(
+        key: const Key('play-pause'),
+        tooltip: playing ? 'Pausar transmissão' : 'Reproduzir transmissão',
+        onPressed: onPlay,
+        icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+      ),
+      IconButton(
+        key: const Key('live-refresh'),
+        tooltip: 'Atualizar transmissão',
+        onPressed: onRefresh,
+        icon: const Icon(Icons.refresh),
       ),
     ],
   );
@@ -262,6 +350,9 @@ class TorrentSignal extends StatelessWidget {
       crossAxisAlignment: alignment,
       children: [
         Wrap(
+          alignment: alignment == CrossAxisAlignment.end
+              ? WrapAlignment.end
+              : WrapAlignment.start,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 7,
           children: [
