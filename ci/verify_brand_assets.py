@@ -37,5 +37,5 @@ for version in [26, 33]:
     assert document.getroot().tag == 'adaptive-icon'
     assert (document.find('monochrome') is not None) == (version == 33)
 assert png(root / 'assets/brand/app-icon-v1.png')[0] >= 1024
-assert png(root / 'assets/brand/loading-logo-v1.png') == (1402, 616, 6)
+assert png(root / 'assets/brand/loading-logo-v2.png') == (1893, 831, 6)
 print(json.dumps({'ios_icon_slots': len(entries), 'android_densities': 5, 'native_launch_scales': 3, 'brand_assets': 'verified'}))

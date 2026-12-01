@@ -18,6 +18,13 @@
       "use": "Transparent loading wordmark, used separately from the app icon",
       "source": "apps/web/public/branding/intro/bechi-flix-opening.webp",
       "processing": "Lossless WebP-to-PNG conversion, preserving existing alpha; native variants resampled with transparent padding"
+    },
+    {
+      "path": "assets/brand/loading-logo-v2.png",
+      "use": "Final transparent loading logo, with the horizontal blue-white flare lowered slightly; original metallic style and effects preserved",
+      "reference": "assets/brand/loading-logo-v1.png",
+      "tool": "OpenAI built-in image_gen.imagegen",
+      "prompt": "Make ONE small precise edit to this transparent Bechi Flix logo. Move only the horizontal blue-white light flare that is underneath FLIX a little farther down, adding a narrow transparent gap between the bottom of the letters and the light flare. Keep the exact original letters, metallic silver BECHI, blue FLIX, diagonal X, all their highlights and original effects completely unchanged. Keep the blue-white light flare itself unchanged in style, width and intensity; only shift its position downward by approximately 35 pixels relative to the 1402-pixel-wide input. Extend the transparent canvas at the bottom if necessary. Preserve genuine alpha transparency. No dark background, no frame, no rounded box, no outline surrounding the whole logo. Do not redesign, simplify or redraw the lettering."
     }
   ],
   "derived_resources": {

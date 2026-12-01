@@ -48,9 +48,9 @@ class BrandSplash extends StatelessWidget {
                             : const Duration(milliseconds: 360),
                         curve: Curves.easeOutCubic,
                         child: Image.asset(
-                          'assets/brand/loading-logo-v1.png',
+                          'assets/brand/loading-logo-v2.png',
                           width: markWidth,
-                          height: markWidth * 616 / 1402,
+                          height: markWidth * 831 / 1893,
                           fit: BoxFit.contain,
                           cacheWidth: 870,
                           semanticLabel: 'Bechi Flix',

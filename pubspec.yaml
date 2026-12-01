@@ -28,7 +28,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/bechi-flix.webp
-    - assets/brand/loading-logo-v1.png
+    - assets/brand/loading-logo-v2.png
     - assets/brand/app-icon-v1.png
     - assets/brand/splash-background-v1.png
     - assets/fixtures/native-aac.mp4
