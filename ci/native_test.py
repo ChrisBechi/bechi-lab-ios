@@ -9,6 +9,7 @@ target='c7_transport_test.dart' if transport else 'provider_flow_test.dart' if p
 command=['flutter','test','integration_test/'+target,'-d',os.environ['BECHI_SIMULATOR'],'--no-pub','--dart-define=BECHI_SIMULATOR_DECODER_ONLY=true','--timeout','5m' if providers else '2m']
 if not providers:command.append('--verbose')
 hosted_cases = ('rede-live','rede-live-sportv-embed','rede-live-premiere-embed','rede-live-premiere-alternative') if providers and group=='rede-live' else ('rede-vod',) if providers and group=='rede-vod' else ('c7',) if providers and group in ('c7','c7-transport') else ('superflix-telefonistas', 'superflix-sereias', 'c7') if providers and group == 'hosted' else ()
+if providers and group=='rede-live-premiere':hosted_cases=('rede-live-premiere-alternative',)
 if hosted_cases:
     command.append('--dart-define=BECHI_PROVIDER_CASES=' + '|'.join(hosted_cases))
 if providers and not transport:

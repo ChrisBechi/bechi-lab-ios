@@ -205,13 +205,45 @@ void main() {
             'stage': 'steady',
           });
           final first = player.state.position;
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(seconds: 12)),
-          );
-          await tester.pump();
+          final steadyClock = Stopwatch()..start();
+          final samples = <Map<String, dynamic>>[];
+          for (var i = 0; i < 4; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(seconds: 3)),
+            );
+            await tester.pump();
+            samples.add({
+              'elapsed_ms': steadyClock.elapsedMilliseconds,
+              'position_ms': player.state.position.inMilliseconds,
+              'buffering': player.state.buffering,
+              'playing': player.state.playing,
+              'native_position': await tester.runAsync(
+                () => native
+                    .getProperty('time-pos')
+                    .timeout(const Duration(seconds: 2)),
+              ),
+            });
+          }
+          outcome['steady_samples'] = samples;
+          outcome['steady_progress_ms'] =
+              (player.state.position - first).inMilliseconds;
+          if (source.id == 'rede-live-premiere-alternative') {
+            for (var i = 0; i < 3; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(seconds: 12)),
+              );
+              await tester.pump();
+              samples.add({
+                'elapsed_ms': steadyClock.elapsedMilliseconds,
+                'position_ms': player.state.position.inMilliseconds,
+                'buffering': player.state.buffering,
+                'playing': player.state.playing,
+              });
+            }
+          }
           expect(state.error, isNull);
           expect(
-            (player.state.position - first).inSeconds,
+            (outcome['steady_progress_ms'] as int) ~/ 1000,
             greaterThanOrEqualTo(9),
           );
           await player.pause();
