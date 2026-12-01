@@ -3,7 +3,7 @@
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="android:windowSplashScreenBackground">@color/bechi_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/bechi_icon_foreground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/bechi_splash_foreground</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/bechi_background</item>
         <item name="android:statusBarColor">@color/bechi_background</item>
         <item name="android:navigationBarColor">@color/bechi_background</item>

@@ -32,7 +32,7 @@ void main() {
       await tester.runAsync(() async {
         final context = tester.element(find.byType(BrandSplash));
         await precacheImage(
-          const AssetImage('assets/brand/app-icon-v1.png'),
+          const AssetImage('assets/brand/loading-logo-v1.png'),
           context,
         );
         await precacheImage(
@@ -46,6 +46,10 @@ void main() {
       final images = tester.widgetList<Image>(find.byType(Image)).toList();
       expect(images, hasLength(2));
       expect(images.first.fit, BoxFit.cover);
+      expect(
+        (images.last.image as ResizeImage).imageProvider,
+        const AssetImage('assets/brand/loading-logo-v1.png'),
+      );
       expect(tester.takeException(), isNull);
       await save(tester, 'splash-${size.width.toInt()}');
     });

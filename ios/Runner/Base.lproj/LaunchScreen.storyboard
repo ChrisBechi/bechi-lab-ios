@@ -21,8 +21,8 @@
                         </subviews>
                         <color key="backgroundColor" red="0.047058824" green="0.062745098" blue="0.082352941" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
-                            <constraint firstItem="YRO-k0-Ey4" firstAttribute="width" constant="164" id="bechi-mark-width"/>
-                            <constraint firstItem="YRO-k0-Ey4" firstAttribute="height" constant="164" id="bechi-mark-height"/>
+                            <constraint firstItem="YRO-k0-Ey4" firstAttribute="width" constant="230" id="bechi-mark-width"/>
+                            <constraint firstItem="YRO-k0-Ey4" firstAttribute="height" constant="102" id="bechi-mark-height"/>
                             <constraint firstItem="YRO-k0-Ey4" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="1a2-6s-vTC"/>
                             <constraint firstItem="YRO-k0-Ey4" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" constant="-22" id="4X2-HB-R7a"/>
                         </constraints>
@@ -34,6 +34,6 @@
         </scene>
     </scenes>
     <resources>
-        <image name="BrandLaunch" width="164" height="164"/>
+        <image name="BrandLaunch" width="230" height="102"/>
     </resources>
 </document>

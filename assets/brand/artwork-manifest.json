@@ -5,17 +5,23 @@
   "assets": [
     {
       "path": "assets/brand/app-icon-v1.png",
-      "use": "Opaque master for native iOS and Android icons and startup mark",
+      "use": "Opaque master for native iOS and Android launcher icons",
       "prompt": "Use case: logo-brand. Asset type: finished square smartphone app icon for Bechi Flix, not a mockup. Input image 1 is the existing brand logo and the edit reference. Rework it into a polished, crisp, highly legible 1:1 app-icon artwork on an opaque near-black navy (#0c1015) background. Preserve the identity, exact uppercase lettering and two stacked lines: 'BECHI' above 'FLIX'. BECHI remains silver-white, FLIX electric cyan-blue; preserve the distinctive diagonal X. Simplify the heavy chrome highlights into restrained metallic edges, tidy the outline and remove the oversized wide blue pedestal under the old logo. Center the stacked wordmark with balanced safe margins, approximately 75% canvas width, clean optical alignment and a very subtle cyan light beneath. Maintain crisp readable letterforms at small size. Full square artwork to the edges, no baked-in rounded corners, no border, no phone, no additional text, no watermark, no extraneous play buttons or symbols. The background must stay very dark and quiet. Deliver the icon artwork itself."
     },
     {
       "path": "assets/brand/splash-background-v1.png",
       "use": "Portrait startup background; logo rendered separately for responsiveness",
       "prompt": "Use case: stylized-concept. Asset type: portrait smartphone splash-screen background for the Bechi Flix streaming app, a production-ready background image with NO logo and NO text. Create refined abstract cinematic light: almost-black navy (#0c1015) dominates, with restrained cobalt and cyan light ribbons near the lower edges, a very soft blue halo around the middle, and generous calm dark negative space in the central half where the existing app logo will be placed later. Sophisticated premium film-app atmosphere, subtle depth and soft gradients, minimal luminous detail rather than busy neon. Tall portrait 9:16 composition, darkness at top and bottom for safe areas. No recognizable movies, characters, objects, screens, text, letters, icons, watermark or UI. Keep the center dark enough for a silver-and-blue wordmark to remain readable."
+    },
+    {
+      "path": "assets/brand/loading-logo-v1.png",
+      "use": "Transparent loading wordmark, used separately from the app icon",
+      "source": "apps/web/public/branding/intro/bechi-flix-opening.webp",
+      "processing": "Lossless WebP-to-PNG conversion, preserving existing alpha; native variants resampled with transparent padding"
     }
   ],
   "derived_resources": {
-    "ios": "19 opaque RGB icon slots; BrandLaunch at 164, 328 and 492 pixels",
+    "ios": "19 opaque RGB icon slots; transparent BrandLaunch at 230x102 points with 1x, 2x and 3x variants",
     "android": "5 legacy densities; adaptive icon at API 26+, monochrome vector at API 33+",
     "processing": "Standard deterministic resampling of selected master with Sharp; no generated image repainting",
     "validation": "python ci/verify_brand_assets.py"

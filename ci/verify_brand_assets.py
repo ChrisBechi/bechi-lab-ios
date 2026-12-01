@@ -23,8 +23,8 @@ for density, expected in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'x
     assert png(root / f'android/app/src/main/res/mipmap-{density}/ic_launcher.png')[:2] == (expected, expected)
 launch = root / 'ios/Runner/Assets.xcassets/BrandLaunch.imageset'
 for entry in json.loads((launch / 'Contents.json').read_text(encoding='utf8'))['images']:
-    size = 164 * int(entry['scale'][:-1])
-    assert png(launch / entry['filename'])[:2] == (size, size)
+    scale = int(entry['scale'][:-1])
+    assert png(launch / entry['filename']) == (230 * scale, 102 * scale, 6)
 storyboard = ET.parse(root / 'ios/Runner/Base.lproj/LaunchScreen.storyboard')
 assert storyboard.find('.//imageView').attrib['image'] == 'BrandLaunch'
 for folder in ['values', 'values-night', 'values-v31', 'values-night-v31']:
@@ -37,4 +37,5 @@ for version in [26, 33]:
     assert document.getroot().tag == 'adaptive-icon'
     assert (document.find('monochrome') is not None) == (version == 33)
 assert png(root / 'assets/brand/app-icon-v1.png')[0] >= 1024
+assert png(root / 'assets/brand/loading-logo-v1.png') == (1402, 616, 6)
 print(json.dumps({'ios_icon_slots': len(entries), 'android_densities': 5, 'native_launch_scales': 3, 'brand_assets': 'verified'}))

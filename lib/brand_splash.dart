@@ -11,7 +11,7 @@ class BrandSplash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final markSize = (media.size.width * .42).clamp(144.0, 184.0);
+    final markWidth = (media.size.width * .68).clamp(210.0, 290.0);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
@@ -47,27 +47,13 @@ class BrandSplash extends StatelessWidget {
                             ? Duration.zero
                             : const Duration(milliseconds: 360),
                         curve: Curves.easeOutCubic,
-                        child: Container(
-                          width: markSize,
-                          height: markSize,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(markSize * .2),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x182b9be8),
-                                blurRadius: 44,
-                                spreadRadius: 5,
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(markSize * .2),
-                            child: Image.asset(
-                              'assets/brand/app-icon-v1.png',
-                              cacheWidth: 552,
-                              semanticLabel: 'Bechi Flix',
-                            ),
-                          ),
+                        child: Image.asset(
+                          'assets/brand/loading-logo-v1.png',
+                          width: markWidth,
+                          height: markWidth * 616 / 1402,
+                          fit: BoxFit.contain,
+                          cacheWidth: 870,
+                          semanticLabel: 'Bechi Flix',
                         ),
                         builder: (_, value, child) => Transform.scale(
                           scale: value,

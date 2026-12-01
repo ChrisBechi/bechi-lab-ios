@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/bechi_background" />
-    <item android:width="164dp" android:height="164dp" android:gravity="center">
-        <bitmap android:src="@drawable/bechi_app_icon" android:gravity="fill" />
+    <item android:width="230dp" android:height="102dp" android:gravity="center">
+        <bitmap android:src="@drawable/bechi_splash_logo" android:gravity="fill" />
     </item>
 </layer-list>
