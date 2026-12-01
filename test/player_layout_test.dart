@@ -84,7 +84,7 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      var options = false;
+      var options = false, restarted = false;
       await tester.pumpWidget(
         app(
           Scaffold(
@@ -111,7 +111,7 @@ void main() {
                       PlayerHeading(
                         title: 'Toy Story 5',
                         onBack: () {},
-                        onRestart: () {},
+                        onRestart: () => restarted = true,
                         onNext: () {},
                         onOptions: () => options = true,
                         connection: const TorrentSignal(
@@ -166,14 +166,15 @@ void main() {
       );
       expect(restartIcon.center.dy, closeTo(backIcon.center.dy, .1));
       expect(nextIcon.center.dy, closeTo(backIcon.center.dy, .1));
-      // Material's replay glyph has internal bottom padding. Bring the label
-      // into that padding so its visible pixels sit immediately below it.
-      expect(option.top - restartIcon.bottom, inInclusiveRange(-7, -3));
+      expect(option.top - restartIcon.bottom, inInclusiveRange(5, 10));
       final title = tester.getRect(find.text('Toy Story 5'));
       final peers = tester.getRect(find.text('8 peers disponíveis'));
       expect(peers.top - title.bottom, inInclusiveRange(0, 10));
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.textContaining('Reserva'), findsNothing);
+      await tester.tap(find.byKey(const Key('player-restart')));
+      expect(restarted, isTrue);
+      expect(options, isFalse);
       await tester.tap(find.text('Opções'));
       expect(options, isTrue);
       expect(tester.takeException(), isNull);
