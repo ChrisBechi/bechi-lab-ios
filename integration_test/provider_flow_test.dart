@@ -77,7 +77,7 @@ void main() {
                 .replaceAll(RegExp(r'https?://\S+'), '[media]')
                 .replaceAllMapped(
                   RegExp(
-                    r'([?&](?:sig|token|exp)=)[^&#\s)]+',
+                    r'([?&](?:sig|token|exp)=)[A-Za-z0-9_~%+/.=-]+',
                     caseSensitive: false,
                   ),
                   (match) => '${match[1]}[redacted]',

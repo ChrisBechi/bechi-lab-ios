@@ -24,7 +24,7 @@ def safe(value):
         token=os.environ.get('BECHI_QA_TOKEN')
         if token: value=value.replace(token,'[temporary QA session]')
         value=re.sub(r'https?://\S+','[media]',value)
-        value=re.sub(r'(?i)([?&](?:sig|token|exp)=)[^&#\s)]+',r'\1[redacted]',value)
+        value=re.sub(r'(?i)([?&](?:sig|token|exp)=)[A-Za-z0-9_~%+/.=-]+',r'\1[redacted]',value)
         value=re.sub(r'(?im)^(cookie|authorization):.*$',r'\1: [redacted]',value)
     return value
 with (folder/'flutter-test.log').open('w') as log:
