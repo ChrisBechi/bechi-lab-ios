@@ -58,8 +58,8 @@ void main() {
     final sdk = Directory.fromUri(uri).parent.parent;
     final folder = '${sdk.path}/bin/cache/artifacts/material_fonts';
     for (final entry in {
-      'Roboto': ['roboto-regular.ttf', 'roboto-medium.ttf', 'roboto-bold.ttf'],
-      'MaterialIcons': ['materialicons-regular.otf'],
+      'Roboto': ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf'],
+      'MaterialIcons': ['MaterialIcons-Regular.otf'],
     }.entries) {
       final loader = FontLoader(entry.key);
       for (final name in entry.value) {
