@@ -106,6 +106,7 @@ void main() {
                         title: 'Toy Story 5',
                         onBack: () {},
                         onRestart: () {},
+                        onNext: () {},
                         onOptions: () => options = true,
                         connection: const TorrentSignal(
                           status: torrent,
@@ -139,7 +140,27 @@ void main() {
       final refresh = tester.getRect(find.byKey(const Key('player-restart')));
       final option = tester.getRect(find.text('Opções'));
       expect((refresh.center.dx - option.center.dx).abs(), lessThan(1));
-      expect(option.top - refresh.bottom, inInclusiveRange(0, 9));
+      final restartIcon = tester.getRect(
+        find.descendant(
+          of: find.byKey(const Key('player-restart')),
+          matching: find.byType(Icon),
+        ),
+      );
+      final backIcon = tester.getRect(
+        find.descendant(
+          of: find.byKey(const Key('player-back')),
+          matching: find.byType(Icon),
+        ),
+      );
+      final nextIcon = tester.getRect(
+        find.descendant(
+          of: find.byKey(const Key('player-next')),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(restartIcon.center.dy, closeTo(backIcon.center.dy, .1));
+      expect(nextIcon.center.dy, closeTo(backIcon.center.dy, .1));
+      expect(option.top - restartIcon.bottom, inInclusiveRange(0, 4));
       final title = tester.getRect(find.text('Toy Story 5'));
       final peers = tester.getRect(find.text('8 peers disponíveis'));
       expect(peers.top - title.bottom, inInclusiveRange(0, 10));

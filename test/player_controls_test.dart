@@ -123,6 +123,52 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'signal bars use the measured level and retain a readable label',
+    (tester) async {
+      const colors = [
+        Color(0xff9caebe),
+        Color(0xffff6b72),
+        Color(0xffffbd59),
+        Color(0xff9edf75),
+        Color(0xff45d6a2),
+      ];
+      const labels = [
+        'Buscando fontes…',
+        'Péssimo',
+        'Ruim',
+        'Boa',
+        'Excelente',
+      ];
+      for (var level = 0; level <= 4; level++) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TorrentSignal(
+                status: {
+                  'usefulPeers': level == 0 ? 0 : 4,
+                  'transmission': {'level': level},
+                },
+                showBuffer: false,
+              ),
+            ),
+          ),
+        );
+        expect(find.text(labels[level]), findsOneWidget);
+        for (var bar = 1; bar <= 4; bar++) {
+          final widget = tester.widget<Container>(
+            find.byKey(ValueKey('torrent-signal-bar-$bar')),
+          );
+          expect(widget.color, bar <= level ? colors[level] : Colors.white24);
+        }
+        expect(
+          tester.widget<Text>(find.text(labels[level])).style?.color,
+          colors[level],
+        );
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+      }
+    },
+  );
   test('live header uses the current and next shows', () {
     expect(
       liveProgramLine([

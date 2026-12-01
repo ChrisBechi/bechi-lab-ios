@@ -153,6 +153,13 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('catalog-header'))).height,
         50,
       );
+      for (final tooltip in ['Buscar', 'Configurações']) {
+        final icon = find.descendant(
+          of: find.byTooltip(tooltip),
+          matching: find.byType(Icon),
+        );
+        expect(tester.widget<Icon>(icon).size, 23);
+      }
       expect(
         tester.getCenter(find.byType(Image).first).dx,
         closeTo(config.$2.width / 2, .1),

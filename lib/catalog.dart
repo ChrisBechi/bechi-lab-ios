@@ -314,7 +314,7 @@ class _CatalogHomeState extends State<CatalogHome> {
             disabledForegroundColor: const Color(0xffa4e2ff),
             disabledBackgroundColor: const Color(0xff17374d),
           ),
-          icon: const Icon(Icons.search, size: 19),
+          icon: const Icon(Icons.search, size: 23),
           onPressed: ctx.findAncestorWidgetOfExactType<SearchPage>() != null
               ? null
               : () => showPage(
@@ -331,7 +331,7 @@ class _CatalogHomeState extends State<CatalogHome> {
           ),
           icon: Icon(
             apple(context) ? CupertinoIcons.gear : Icons.settings_outlined,
-            size: 19,
+            size: 23,
           ),
           onPressed:
               ctx.findAncestorWidgetOfExactType<CatalogSettings>() != null

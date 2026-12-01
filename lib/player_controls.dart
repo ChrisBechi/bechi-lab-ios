@@ -71,47 +71,73 @@ class PlayerHeading extends StatelessWidget {
         key: const Key('player-back'),
         tooltip: 'Voltar ao catálogo',
         onPressed: onBack,
+        style: IconButton.styleFrom(
+          fixedSize: const Size.square(44),
+          minimumSize: const Size.square(44),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
         icon: const Icon(Icons.arrow_back),
       ),
       if (onRestart != null || onOptions != null)
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (onRestart != null)
-              IconButton(
-                key: const Key('player-restart'),
-                tooltip: 'Reproduzir do início',
-                onPressed: onRestart,
-                style: IconButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(52, 40),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        SizedBox(
+          width: 52,
+          height: onRestart != null && onOptions != null ? 52 : 44,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              if (onRestart != null)
+                IconButton(
+                  key: const Key('player-restart'),
+                  tooltip: 'Reproduzir do início',
+                  onPressed: onRestart,
+                  style: IconButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    fixedSize: const Size.square(44),
+                    minimumSize: const Size.square(44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.replay),
                 ),
-                icon: const Icon(Icons.replay),
-              ),
-            if (onOptions != null)
-              TextButton(
-                key: const Key('player-options'),
-                onPressed: onOptions,
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(52, 26),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+              if (onOptions != null)
+                Positioned(
+                  top: onRestart == null ? 13 : 34,
+                  left: 0,
+                  right: 0,
+                  child: TextButton(
+                    key: const Key('player-options'),
+                    onPressed: onOptions,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      padding: EdgeInsets.zero,
+                      fixedSize: const Size(52, 18),
+                      minimumSize: const Size(52, 18),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(
+                            fontSize: 11,
+                            height: 1,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                    child: const Text('Opções'),
                   ),
                 ),
-                child: const Text('Opções'),
-              ),
-          ],
+            ],
+          ),
         ),
       if (onNext != null)
         IconButton(
           key: const Key('player-next'),
           tooltip: 'Próximo episódio',
           onPressed: onNext,
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(44),
+            minimumSize: const Size.square(44),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           icon: const Icon(Icons.skip_next_outlined),
         ),
       const SizedBox(width: 12),
@@ -339,6 +365,13 @@ class TorrentSignal extends StatelessWidget {
         : peers == 0
         ? 'Buscando fontes…'
         : ['Aguardando dados…', 'Péssimo', 'Ruim', 'Boa', 'Excelente'][level];
+    final signalColor = const [
+      Color(0xff9caebe),
+      Color(0xffff6b72),
+      Color(0xffffbd59),
+      Color(0xff9edf75),
+      Color(0xff45d6a2),
+    ][level];
     final buffer = status?['buffering'];
     final required = buffer is Map ? buffer['requiredBytes'] : null;
     final received = buffer is Map ? buffer['receivedBytes'] : null;
@@ -360,20 +393,25 @@ class TorrentSignal extends StatelessWidget {
             Text(
               "${peers ?? '—'} ${peers == 1 ? 'peer disponível' : 'peers disponíveis'}",
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              spacing: 2,
-              children: [
-                for (int i = 1; i <= 4; i++)
-                  Container(
-                    width: 3,
-                    height: 4.0 + i * 3,
-                    color: i <= level ? Colors.white : Colors.white30,
-                  ),
-              ],
+            Semantics(
+              label: 'Transmissão: $signal, $level de 4 barras',
+              image: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                spacing: 2,
+                children: [
+                  for (int i = 1; i <= 4; i++)
+                    Container(
+                      key: ValueKey('torrent-signal-bar-$i'),
+                      width: 3,
+                      height: 4.0 + i * 3,
+                      color: i <= level ? signalColor : Colors.white24,
+                    ),
+                ],
+              ),
             ),
-            Text(signal),
+            Text(signal, style: TextStyle(color: signalColor)),
           ],
         ),
         if (showBuffer && progress != null)
