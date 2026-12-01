@@ -1,0 +1,57 @@
+name: Verify C7 native iPhone playback
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-c7-native
+  cancel-in-progress: true
+jobs:
+  c7:
+    runs-on: macos-15
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select iOS 26 SDK
+        run: |
+          DEVELOPER_DIR=$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_26*.app"),key=lambda p: tuple(map(int,re.findall(r"\d+",p)))))')/Contents/Developer
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+      - name: Install verified Flutter SDK
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,urllib.request,subprocess
+          base='https://storage.googleapis.com/flutter_infra_release/releases/'
+          with urllib.request.urlopen(base+'releases_macos.json',timeout=30) as response: releases=json.load(response)['releases']
+          release=next(r for r in releases if r['version']=='3.44.2' and r['channel']=='stable' and r.get('dart_sdk_arch','x64')=='arm64')
+          path=pathlib.Path(os.environ['RUNNER_TEMP'])/'flutter.zip'
+          urllib.request.urlretrieve(base+release['archive'],path)
+          digest=hashlib.sha256()
+          with path.open('rb') as stream:
+              for block in iter(lambda:stream.read(1048576),b''):digest.update(block)
+          assert digest.hexdigest()==release['sha256']
+          subprocess.run(['ditto','-x','-k',str(path),os.environ['RUNNER_TEMP']],check=True)
+          with open(os.environ['GITHUB_PATH'],'a') as output:output.write(os.environ['RUNNER_TEMP']+'/flutter/bin\n')
+          PY
+      - run: python3 ci/patch_flutter.py "$RUNNER_TEMP/flutter"
+      - run: flutter config --no-enable-swift-package-manager
+      - run: flutter pub get --enforce-lockfile
+      - name: Boot isolated iPhone simulator
+        run: |
+          DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(v["udid"] for k,rows in json.load(sys.stdin)["devices"].items() if "iOS-26-" in k for v in rows if v["isAvailable"] and "iPhone" in v["name"]))')
+          echo "BECHI_SIMULATOR=$DEVICE_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+      - name: Verify Berlim C7 opening, pause, seek, menus and next episode
+        timeout-minutes: 18
+        env:
+          BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
+          BECHI_PROVIDER_GROUP: c7
+        run: python3 ci/native_test.py --providers
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: C7-native-iPhone-diagnostics
+          path: native-diagnostics/providers/
