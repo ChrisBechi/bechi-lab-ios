@@ -38,6 +38,10 @@ struct HostedPreparationChecks {
     check(!HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:srcdoc")!, mainFrame: true, appBootstrap: true), "An embedded widget still cannot replace the app bootstrap")
     var retries = HostedResponseRetries()
     let byse = "https://bysebuho.com/e/pftg79z46k7x"
+    check(HostedDocumentPolicy.allowsByseVerification(URL(string:"https://www.google.com/recaptcha/api2/anchor?k=public-test")!), "The provider's actual verification widget can load")
+    for address in ["https://www.google.com/", "http://www.google.com/recaptcha/api2/anchor", "https://google.example/recaptcha/api2/anchor", "https://user@www.google.com/recaptcha/api2/anchor"] {
+      check(!HostedDocumentPolicy.allowsByseVerification(URL(string:address)!), "The widget does not grant unrelated frame navigation")
+    }
     for address in [byse, "https://n1mwq.org/own/pftg79z46k7x", "https://fpgvjbo5k8c8rd.org/c93nx/pftg79z46k7x"] {
       check(HostedDocumentPolicy.allowsByse(URL(string: address)!, source: byse), "The exact Byse file can load in the verified provider documents")
     }

@@ -34,6 +34,10 @@ struct HostedPreparationBudget {
 }
 
 enum HostedDocumentPolicy {
+  static func allowsByseVerification(_ url: URL) -> Bool {
+    url.scheme == "https" && url.host == "www.google.com" && url.port == nil &&
+      url.user == nil && url.password == nil && url.path.hasPrefix("/recaptcha/")
+  }
   static func allowsByse(_ url: URL, source: String) -> Bool {
     guard let expected = URL(string: source), expected.host == "bysebuho.com",
           expected.path.range(of: "^/e/[A-Za-z0-9]{10,32}$", options: .regularExpression) != nil,

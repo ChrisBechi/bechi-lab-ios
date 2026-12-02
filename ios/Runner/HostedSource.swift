@@ -295,7 +295,8 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       return
     }
     let allowed = host == "challenges.cloudflare.com" || host == "superflixapi.boats" && (url.path.hasPrefix("/serie/") || url.path.hasPrefix("/filme/") || url.path.hasPrefix("/player/redirect") || url.path.hasPrefix("/cdn-cgi/")) || players.contains(host) && url.path.range(of: "^/video/[a-f0-9]{32}$", options: .regularExpression) != nil || target["kind"] as? String == "c7" && url.absoluteString == target["url"] as? String
-    decisionHandler(allowed || isC7Document(url) || isByseDocument(url) ? .allow : .cancel)
+    let byseVerification = target["kind"] as? String == "byse" && HostedDocumentPolicy.allowsByseVerification(url)
+    decisionHandler(allowed || isC7Document(url) || isByseDocument(url) || byseVerification ? .allow : .cancel)
   }
   private func isByseDocument(_ url: URL) -> Bool {
     target["kind"] as? String == "byse" && HostedDocumentPolicy.allowsByse(url, source: target["url"] as? String ?? "")

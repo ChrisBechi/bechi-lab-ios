@@ -200,7 +200,8 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         return host == "challenges.cloudflare.com" ||
             host == "superflixapi.boats" && (path.startsWith("/serie/") || path.startsWith("/filme/") || path.startsWith("/player/redirect") || path.startsWith("/cdn-cgi/")) ||
             host in players && Regex("^/video/[a-f0-9]{32}$").matches(path) ||
-            target.optString("kind") == "c7" && uri.toString() == target.optString("url") || isByseDocument(uri)
+            target.optString("kind") == "c7" && uri.toString() == target.optString("url") || isByseDocument(uri) ||
+            target.optString("kind") == "byse" && host == "www.google.com" && path.startsWith("/recaptcha/")
     }
 
     private fun isByseDocument(uri: Uri): Boolean {
