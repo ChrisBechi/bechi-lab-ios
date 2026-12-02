@@ -7,6 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/player_view.dart';
+import 'package:bechi_player_prototype/native_source.dart';
 import 'package:bechi_player_prototype/ios_catalog_tabs.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'package:bechi_player_prototype/native_engine.dart'
@@ -156,6 +157,34 @@ void main() {
           (e) => errors.add(e.replaceAll(RegExp(r'https?://\S+'), '[media]')),
         );
         final key = GlobalKey<NativePlayerPageState>();
+        final fixtureSession = NativeSourceSession(
+          api,
+          source,
+          onStatus: (_) {},
+        );
+        if (source.id == 'codec-mp4') {
+          fixtureSession.seasons = [
+            {
+              'season_number': 1,
+              'episodes': [
+                for (var n = 1; n <= 3; n++)
+                  {
+                    'id': 'fixture-$n',
+                    'episode_number': n,
+                    'name': 'Episódio $n',
+                    'synopsis': 'Descrição do episódio de teste.',
+                    'streams': [
+                      {
+                        'id': 'fixture-stream-$n',
+                        'name': source.name,
+                        'source_type': source.sourceType,
+                      },
+                    ],
+                  },
+              ],
+            },
+          ];
+        }
         final outcome = <String, dynamic>{
           'source': source.id,
           'passed': false,
@@ -185,6 +214,7 @@ void main() {
                           api: api,
                           source: source,
                           player: player,
+                          preparedSession: fixtureSession,
                         ),
                       ),
                     ),
@@ -269,6 +299,44 @@ void main() {
           );
           await key.currentState!.player.play();
           await until(tester, () => player.state.playing);
+          if (source.id == 'codec-mp4') {
+            if (!key.currentState!.controls) {
+              await tester.tap(find.byKey(const Key('native-video')));
+              await tester.pump();
+            }
+            await tester.tap(find.byKey(const Key('player-episodes')));
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(find.byKey(const Key('episode-panel')), findsOneWidget);
+            expect(find.text('Temporada 1'), findsOneWidget);
+            expect(player.state.playing, isTrue);
+            await tester.binding.handlePopRoute();
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(key.currentState, isNotNull);
+            expect(find.byKey(const Key('episode-panel')), findsNothing);
+            expect(key.currentState!.controls, isTrue);
+            await tester.tap(find.byKey(const Key('native-video')));
+            await tester.pump();
+            final size =
+                tester.view.physicalSize / tester.view.devicePixelRatio;
+            final before = player.state.position;
+            await tester.flingFrom(
+              Offset(size.width * .5, size.height * .85),
+              Offset(0, -size.height * .7),
+              1000,
+            );
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(find.byKey(const Key('episode-panel')), findsOneWidget);
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 350)),
+            );
+            await tester.pump();
+            expect(player.state.position, greaterThan(before));
+            await tester.tap(find.byKey(const Key('episodes-close')));
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(find.byKey(const Key('episode-panel')), findsNothing);
+            expect(key.currentState!.controls, isFalse);
+            outcome['episodes_button_swipe_back_and_video_clock'] = true;
+          }
           if (!key.currentState!.controls) {
             await tester.tap(find.byKey(const Key('native-video')));
             await tester.pump();
@@ -368,7 +436,10 @@ void main() {
           // cannot keep rendering or hold audio resources in the next test.
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
-          if (!playerOwnedByPage) await player.dispose();
+          if (!playerOwnedByPage) {
+            await fixtureSession.close();
+            await player.dispose();
+          }
           api.dispose();
           binding.reportData ??= {};
           binding.reportData![source.id] = outcome;

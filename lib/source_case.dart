@@ -227,6 +227,12 @@ Map<String, dynamic>? selectSource(
   SourceCase source,
   List<Map<String, dynamic>> streams,
 ) {
+  final hostedFamily =
+      source.sourceType == 'web_video' &&
+      RegExp(
+        r'^(MixDrop|Byse|DoodStream|Streamtape)\b',
+        caseSensitive: false,
+      ).hasMatch(source.name);
   final exact = streams
       .where(
         (s) =>
@@ -241,6 +247,7 @@ Map<String, dynamic>? selectSource(
         (stream['source_type'] ?? 'media_server') != source.sourceType) {
       continue;
     }
+    if (hostedFamily && stream['name'] != source.name) continue;
     if (source.id == 'c7' && !'${stream['name']}'.startsWith('C7')) continue;
     if (source.id.startsWith('superflix-') &&
         stream['superflix_browser'] != true &&

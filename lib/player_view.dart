@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'player_controls.dart';
+import 'player_episodes.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -126,6 +127,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
       (id: widget.source.liveId ?? '', index: 0, label: widget.source.example);
   late List<LiveFeed> liveFeeds = [...widget.source.liveFeeds];
   bool menuOpen = false;
+  final _episodeBrowser = GlobalKey<PlayerEpisodeBrowserState>();
+  List<PlayerEpisodeSeason> _episodeSeasons = [];
+  bool _restoreEpisodeControls = false;
+  bool _episodesVisible = false;
   double volumeBeforeMute = 100;
   String? subtitleSelection;
   bool controls = true, busy = false, closing = false, audioChosen = false;
@@ -270,6 +275,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
       if (!mounted || closing || current != revision) return;
       setState(() {
         playback = data;
+        _episodeSeasons = playerEpisodeSeasons(session.seasons, widget.source);
         if (data.isLive) {
           if (!liveFeeds.contains(selectedFeed)) liveFeeds.add(selectedFeed);
           final count = (data.metadata['source_count'] as num?)?.toInt() ?? 1;
@@ -357,9 +363,16 @@ class NativePlayerPageState extends State<NativePlayerPage>
 
   void scheduleHide() {
     hideTimer?.cancel();
-    if (player.state.playing && !menuOpen && !closing) {
+    if (player.state.playing &&
+        !menuOpen &&
+        !closing &&
+        _episodeBrowser.currentState?.isOpen != true) {
       hideTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted && !busy && !menuOpen && player.state.playing) {
+        if (mounted &&
+            !busy &&
+            !menuOpen &&
+            player.state.playing &&
+            _episodeBrowser.currentState?.isOpen != true) {
           setState(() => controls = false);
         }
       });
@@ -731,47 +744,18 @@ class NativePlayerPageState extends State<NativePlayerPage>
   Future<void> chooseEpisode() async {
     if (session.seasons.isEmpty || busy) return;
     hideTimer?.cancel();
-    Map<String, dynamic>? episodeStream(Map<String, dynamic> ep) =>
-        widget.source.sourceType == 'torrent'
-        ? ep['online_source'] is Map
-              ? {'id': jsonMap(ep['online_source'])['stream_id']}
-              : null
-        : selectSource(widget.source, jsonRows(ep['streams']));
-    final id = await _playerSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .75,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              const ListTile(title: Text('Episódios')),
-              for (final season in session.seasons) ...[
-                ListTile(title: Text('Temporada ${season['season_number']}')),
-                for (final ep in jsonRows(season['episodes']))
-                  if (episodeStream(ep)?['id'] != null)
-                    ListTile(
-                      title: Text('${ep['episode_number']} · ${ep['name']}'),
-                      selected: ep['id'] == playback?.metadata['episode_id'],
-                      subtitle: ep['id'] == playback?.metadata['episode_id']
-                          ? const Text('Em reprodução')
-                          : null,
-                      onTap: () =>
-                          Navigator.pop(context, '${episodeStream(ep)!['id']}'),
-                    ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    if (id != null && mounted) {
-      await changeEpisode(id);
-    }
-    if (mounted && !closing) scheduleHide();
+    await _episodeBrowser.currentState?.open();
+  }
+
+  void _episodeVisibility(bool visible) {
+    if (!mounted || closing) return;
+    hideTimer?.cancel();
+    setState(() {
+      if (visible) _restoreEpisodeControls = controls;
+      _episodesVisible = visible;
+      controls = !visible && _restoreEpisodeControls && !busy;
+    });
+    if (!visible && controls) scheduleHide();
   }
 
   Future<void> appearance() async {
@@ -826,7 +810,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
     final state = player.state, data = playback?.metadata;
     final live = widget.source.isLive,
         ready = mediaLoaded && !busy && error == null;
-    final visible = controls || busy || error != null || state.buffering;
+    final visible =
+        busy ||
+        error != null ||
+        (!_episodesVisible && (controls || state.buffering));
     final audios = audioTracks, subs = subtitleTracks;
     final pt = audios
         .where((t) => matchesLanguage('pt-BR', t.language, t.title))
@@ -897,295 +884,315 @@ class NativePlayerPageState extends State<NativePlayerPage>
     return PopScope(
       canPop: closing,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(leave());
+        if (!didPop) {
+          if (_episodeBrowser.currentState?.isOpen == true) {
+            unawaited(_episodeBrowser.currentState!.close());
+          } else {
+            unawaited(leave());
+          }
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            setState(() => controls = !controls);
-            if (controls) scheduleHide();
-          },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Video(
-                key: const Key('native-video'),
-                controller: controller,
-                controls: NoVideoControls,
-                fit: BoxFit.contain,
-                subtitleViewConfiguration: SubtitleViewConfiguration(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    0,
-                    16,
-                    visible && !live ? 116 : 18,
-                  ),
-                  style: const SubtitleViewConfiguration().style.copyWith(
-                    fontSize: switch (widget.api.preferences['subtitle_size']) {
-                      'small' => 14,
-                      'large' => 21,
-                      _ => 17,
-                    },
-                  ),
-                ),
-              ),
-              if (visible)
-                const IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0xb3000000),
-                          Colors.transparent,
-                          Colors.transparent,
-                          Color(0xd9000000),
-                        ],
-                        stops: [0, .33, .55, 1],
-                      ),
+        body: PlayerEpisodeBrowser(
+          key: _episodeBrowser,
+          enabled: ready && !live,
+          controlsVisible: controls,
+          seasons: _episodeSeasons,
+          activeEpisodeId: data?['episode_id'] as String?,
+          onSelected: changeEpisode,
+          onVisibilityChanged: _episodeVisibility,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              setState(() => controls = !controls);
+              if (controls) scheduleHide();
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Video(
+                  key: const Key('native-video'),
+                  controller: controller,
+                  controls: NoVideoControls,
+                  fit: BoxFit.contain,
+                  subtitleViewConfiguration: SubtitleViewConfiguration(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      0,
+                      16,
+                      visible && !live ? 116 : 18,
+                    ),
+                    style: const SubtitleViewConfiguration().style.copyWith(
+                      fontSize:
+                          switch (widget.api.preferences['subtitle_size']) {
+                            'small' => 14,
+                            'large' => 21,
+                            _ => 17,
+                          },
                     ),
                   ),
                 ),
-              if (visible)
-                SafeArea(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(inset, 10, inset, 8),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: live
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    IconButton(
-                                      key: const Key('player-back'),
-                                      tooltip: 'Voltar',
-                                      onPressed: leave,
-                                      icon: const Icon(Icons.arrow_back),
-                                    ),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Text(
-                                            '🔴 AO VIVO',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
+                if (visible)
+                  const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0xb3000000),
+                            Colors.transparent,
+                            Colors.transparent,
+                            Color(0xd9000000),
+                          ],
+                          stops: [0, .33, .55, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (visible)
+                  SafeArea(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(inset, 10, inset, 8),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: live
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      IconButton(
+                                        key: const Key('player-back'),
+                                        tooltip: 'Voltar',
+                                        onPressed: leave,
+                                        icon: const Icon(Icons.arrow_back),
+                                      ),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              '🔴 AO VIVO',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
                                             ),
-                                          ),
-                                          Text(
-                                            widget.source.example,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          if (guide != null)
                                             Text(
-                                              guide,
+                                              widget.source.example,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 12,
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold,
                                               ),
                                             ),
-                                        ],
+                                            if (guide != null)
+                                              Text(
+                                                guide,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white70,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    LivePlayerActions(
-                                      sourceLabel: selectedFeed.label,
-                                      sourceCount: liveFeeds.length,
-                                      playing: state.playing,
-                                      onSource: liveFeeds.length > 1
-                                          ? chooseLiveFeed
-                                          : null,
-                                      onPlay: ready ? player.playOrPause : null,
-                                      onRefresh: busy
-                                          ? null
-                                          : () => tuneLive(selectedFeed),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                PlayerHeading(
-                                  title: title,
-                                  episode: epLabel,
-                                  connection:
-                                      widget.source.sourceType == 'torrent'
-                                      ? TorrentSignal(
-                                          status: torrentStatus,
-                                          showBuffer: false,
-                                        )
-                                      : null,
-                                  onBack: leave,
-                                  onRestart: ready
-                                      ? () async {
-                                          await seek(Duration.zero);
-                                          await player.play();
-                                        }
-                                      : null,
-                                  onNext:
-                                      ready && data?['next_stream_id'] is String
-                                      ? openNext
-                                      : null,
-                                  onOptions: ready ? chooseOptions : null,
-                                ),
-                              ],
-                            ),
+                                      LivePlayerActions(
+                                        sourceLabel: selectedFeed.label,
+                                        sourceCount: liveFeeds.length,
+                                        playing: state.playing,
+                                        onSource: liveFeeds.length > 1
+                                            ? chooseLiveFeed
+                                            : null,
+                                        onPlay: ready
+                                            ? player.playOrPause
+                                            : null,
+                                        onRefresh: busy
+                                            ? null
+                                            : () => tuneLive(selectedFeed),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  PlayerHeading(
+                                    title: title,
+                                    episode: epLabel,
+                                    connection:
+                                        widget.source.sourceType == 'torrent'
+                                        ? TorrentSignal(
+                                            status: torrentStatus,
+                                            showBuffer: false,
+                                          )
+                                        : null,
+                                    onBack: leave,
+                                    onRestart: ready
+                                        ? () async {
+                                            await seek(Duration.zero);
+                                            await player.play();
+                                          }
+                                        : null,
+                                    onNext:
+                                        ready &&
+                                            data?['next_stream_id'] is String
+                                        ? openNext
+                                        : null,
+                                    onOptions: ready ? chooseOptions : null,
+                                  ),
+                                ],
+                              ),
+                      ),
                     ),
                   ),
-                ),
-              if ((busy || state.buffering) && error == null)
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(),
-                      const SizedBox(height: 10),
-                      Text(busy ? status : 'Carregando vídeo…'),
-                      if (busy && session.canShowSource)
-                        TextButton(
-                          onPressed: session.showSource,
-                          child: const Text('Ver página da fonte'),
-                        ),
-                    ],
-                  ),
-                ),
-              if (error != null)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 36),
+                if ((busy || state.buffering) && error == null)
+                  Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'Não foi possível reproduzir',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 10),
+                        Text(busy ? status : 'Carregando vídeo…'),
+                        if (busy && session.canShowSource)
+                          TextButton(
+                            onPressed: session.showSource,
+                            child: const Text('Ver página da fonte'),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          error!,
-                          textAlign: TextAlign.center,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        TextButton(
-                          onPressed: () => open(
-                            streamId: session.seasons.isNotEmpty
-                                ? session.activeStreamId
-                                : null,
-                          ),
-                          child: const Text('Tentar novamente'),
-                        ),
                       ],
                     ),
                   ),
-                ),
-              if (!live && controls && ready)
-                SafeArea(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
+                if (error != null)
+                  Center(
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 36),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          PlayerTimeline(
-                            playing: state.playing,
-                            live: false,
-                            position: dragging == null
-                                ? state.position
-                                : Duration(milliseconds: dragging!.toInt()),
-                            duration: state.duration,
-                            onPlay: () async {
-                              await player.playOrPause();
-                              scheduleHide();
-                            },
-                            onSeekStart: (v) {
-                              hideTimer?.cancel();
-                              setState(() => dragging = v);
-                            },
-                            onDrag: (v) => setState(() => dragging = v),
-                            onSeekEnd: (v) {
-                              setState(() => dragging = null);
-                              unawaited(
-                                seek(Duration(milliseconds: v.toInt())),
-                              );
-                            },
-                          ),
-                          if (utilities.isNotEmpty)
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(spacing: 6, children: utilities),
+                          const Text(
+                            'Não foi possível reproduzir',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
                             ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            error!,
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          TextButton(
+                            onPressed: () => open(
+                              streamId: session.seasons.isNotEmpty
+                                  ? session.activeStreamId
+                                  : null,
+                            ),
+                            child: const Text('Tentar novamente'),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                ),
-              if (action != null)
-                SafeArea(
-                  child: Align(
-                    alignment: Alignment.bottomRight,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: inset,
-                        bottom: controls ? 112 : 18,
-                      ),
-                      child: FilledButton.icon(
-                        icon: const Icon(Icons.skip_next),
-                        onPressed: action == 'next'
-                            ? openNext
-                            : () => seek(
-                                Duration(
-                                  milliseconds:
-                                      ((data!['intro_end_seconds'] as num) *
-                                              1000)
-                                          .round(),
-                                ),
+                if (!live && controls && ready)
+                  SafeArea(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PlayerTimeline(
+                              playing: state.playing,
+                              live: false,
+                              position: dragging == null
+                                  ? state.position
+                                  : Duration(milliseconds: dragging!.toInt()),
+                              duration: state.duration,
+                              onPlay: () async {
+                                await player.playOrPause();
+                                scheduleHide();
+                              },
+                              onSeekStart: (v) {
+                                hideTimer?.cancel();
+                                setState(() => dragging = v);
+                              },
+                              onDrag: (v) => setState(() => dragging = v),
+                              onSeekEnd: (v) {
+                                setState(() => dragging = null);
+                                unawaited(
+                                  seek(Duration(milliseconds: v.toInt())),
+                                );
+                              },
+                            ),
+                            if (utilities.isNotEmpty)
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(spacing: 6, children: utilities),
                               ),
-                        label: Text(
-                          action == 'next'
-                              ? 'Próximo episódio'
-                              : 'Pular abertura',
+                          ],
                         ),
                       ),
                     ),
                   ),
-                ),
-              if (state.completed &&
-                  ready &&
-                  !live &&
-                  data?['next_stream_id'] == null)
-                Center(
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.replay),
-                    onPressed: () async {
-                      await seek(Duration.zero);
-                      await player.play();
-                    },
-                    label: const Text('Reproduzir novamente'),
+                if (action != null && !_episodesVisible)
+                  SafeArea(
+                    child: Align(
+                      alignment: Alignment.bottomRight,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          right: inset,
+                          bottom: controls ? 112 : 18,
+                        ),
+                        child: FilledButton.icon(
+                          icon: const Icon(Icons.skip_next),
+                          onPressed: action == 'next'
+                              ? openNext
+                              : () => seek(
+                                  Duration(
+                                    milliseconds:
+                                        ((data!['intro_end_seconds'] as num) *
+                                                1000)
+                                            .round(),
+                                  ),
+                                ),
+                          label: Text(
+                            action == 'next'
+                                ? 'Próximo episódio'
+                                : 'Pular abertura',
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-            ],
+                if (state.completed &&
+                    ready &&
+                    !live &&
+                    !_episodesVisible &&
+                    data?['next_stream_id'] == null)
+                  Center(
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.replay),
+                      onPressed: () async {
+                        await seek(Duration.zero);
+                        await player.play();
+                      },
+                      label: const Text('Reproduzir novamente'),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
