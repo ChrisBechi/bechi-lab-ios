@@ -8,7 +8,7 @@ Telas muito pequenas recebem título, seletor de temporada, cards e espaçamento
 
 A seleção mantém a fonte escolhida, inclusive entre episódios das alternativas MixDrop, Byse e DoodStream. Tocar no episódio atual apenas fecha a lista. Filmes e canais ao vivo preservam os controles existentes.
 
-Validação local: 110 testes Flutter passaram, incluindo gestos parciais, fechamento, rolagem lateral, seleção de temporada e capítulo, preservação da fonte e layouts de celular e tablet com texto ampliado. A build também exercita o painel por botão e gesto no simulador de iPhone, com o vídeo em reprodução.
+Validação local: 111 testes Flutter passaram, incluindo gestos parciais, fechamento, rolagem lateral, seleção de temporada e capítulo, preservação da fonte e layouts de celular e tablet com texto ampliado. A build também exercita o painel por botão e gesto no simulador de iPhone, com o vídeo em reprodução.
 
 Inclui as correções da build 34. A confirmação humana da Byse continua sendo feita pelo usuário na página oficial; a reprodução após essa confirmação ainda precisa de conferência no iPhone físico.
 

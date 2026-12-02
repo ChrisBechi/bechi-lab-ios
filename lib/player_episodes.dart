@@ -87,6 +87,7 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
       });
   final _episodes = ScrollController(), _seasons = ScrollController();
   bool _announced = false, _dragging = false, _selecting = false;
+  bool _needsAlignment = false;
   int _season = 0;
   double _travel = 1, _cardExtent = 1, _seasonExtent = 1;
   bool get isOpen => _announced;
@@ -101,8 +102,8 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
       ),
     );
     _announced = true;
+    _needsAlignment = true;
     widget.onVisibilityChanged(true);
-    _scrollToCurrent();
   }
 
   void _scrollToCurrent() {
@@ -332,6 +333,10 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
         : math.max(128.0, scaler.scale(seasonSize) * 9.1 + 32);
     _seasonExtent = chipWidth + 8;
     final season = widget.seasons[_season.clamp(0, widget.seasons.length - 1)];
+    if (_needsAlignment) {
+      _needsAlignment = false;
+      _scrollToCurrent();
+    }
     return MediaQuery(
       data: media.copyWith(textScaler: scaler),
       child: Padding(
@@ -412,8 +417,10 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                               padding: EdgeInsets.zero,
                             ),
                             onPressed: () {
-                              setState(() => _season = index);
-                              _scrollToCurrent();
+                              setState(() {
+                                _season = index;
+                                _needsAlignment = true;
+                              });
                             },
                             child: Text(
                               'Temporada ${widget.seasons[index].number}',

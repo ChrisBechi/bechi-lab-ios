@@ -31,10 +31,12 @@ class Harness extends StatefulWidget {
     this.enabled = true,
     this.scale = 1,
     this.padding = EdgeInsets.zero,
+    this.active = '1-1',
   });
   final bool controls, enabled;
   final double scale;
   final EdgeInsets padding;
+  final String active;
   @override
   State<Harness> createState() => HarnessState();
 }
@@ -59,7 +61,7 @@ class HarnessState extends State<Harness> {
           child: PlayerEpisodeBrowser(
             key: browser,
             seasons: seasons(),
-            activeEpisodeId: '1-1',
+            activeEpisodeId: widget.active,
             controlsVisible: widget.controls,
             enabled: widget.enabled,
             onVisibilityChanged: visibility.add,
@@ -131,6 +133,7 @@ Future<HarnessState> mount(
   bool enabled = true,
   double scale = 1,
   EdgeInsets padding = EdgeInsets.zero,
+  String active = '1-1',
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -142,6 +145,7 @@ Future<HarnessState> mount(
       enabled: enabled,
       scale: scale,
       padding: padding,
+      active: active,
     ),
   );
   return key.currentState!;
@@ -321,6 +325,27 @@ void main() {
       expect(state.browser.currentState!.isOpen, isFalse);
       expect(state.mountedVideo, 1);
       expect(state.disposedVideo, 0);
+    },
+  );
+  testWidgets(
+    'opening reveals the current season and off-screen episode without restarting it',
+    (tester) async {
+      final state = await mount(tester, active: '8-9');
+      state.browser.currentState!.open();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('player-episode-8-9')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Em reprodução'), findsOneWidget);
+      final cards = tester.widget<ListView>(
+        find.byKey(const ValueKey('episode-cards-8')),
+      );
+      expect(cards.controller!.offset, greaterThan(400));
+      await tester.tap(find.byKey(const ValueKey('player-episode-8-9')));
+      await tester.pumpAndSettle();
+      expect(state.selected, isEmpty);
+      expect(state.browser.currentState!.isOpen, isFalse);
     },
   );
   testWidgets(
