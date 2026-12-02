@@ -37,6 +37,13 @@ struct HostedPreparationChecks {
     check(HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:blank")!, mainFrame: true, appBootstrap: true), "The app's bundled bootstrap can initialize without a remote server")
     check(!HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:srcdoc")!, mainFrame: true, appBootstrap: true), "An embedded widget still cannot replace the app bootstrap")
     var retries = HostedResponseRetries()
+    let byse = "https://bysebuho.com/e/pftg79z46k7x"
+    for address in [byse, "https://n1mwq.org/own/pftg79z46k7x", "https://fpgvjbo5k8c8rd.org/c93nx/pftg79z46k7x"] {
+      check(HostedDocumentPolicy.allowsByse(URL(string: address)!, source: byse), "The exact Byse file can load in the verified provider documents")
+    }
+    for address in ["http://bysebuho.com/e/pftg79z46k7x", "https://bysebuho.com/e/anotherfile1", "https://fpgvjbo5k8c8rd.org/own/anotherfile1", "https://foreign.example/own/pftg79z46k7x", byse + "?redirect=1", byse + "#other", "https://user@bysebuho.com/e/pftg79z46k7x", "https://bysebuho.com:8443/e/pftg79z46k7x"] {
+      check(!HostedDocumentPolicy.allowsByse(URL(string: address)!, source: byse), "Byse may not change the selected file or expand its document scope")
+    }
     check(retries.delay(status: 503, retryAfter: nil) == 2, "A temporary provider error waits before the first retry")
     check(retries.delay(status: 502, retryAfter: nil) == 5, "The second retry backs off")
     check(retries.delay(status: 500, retryAfter: nil) == nil, "A source cannot retry indefinitely")

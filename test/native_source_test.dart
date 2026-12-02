@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
 import 'package:bechi_player_prototype/source_case.dart';
@@ -49,6 +50,66 @@ List<Map<String, dynamic>> seasonsFor(SourceCase source) => [
 ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Byse prepares the selected episode before handing any URL to the decoder',
+    () async {
+      const source = SourceCase(
+        'byse',
+        'Byse · Dublado',
+        'Beast Games',
+        'web_video',
+        slug: 'beast-games',
+      );
+      const channel = MethodChannel('app.bechiflix.native/hosted');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var prepares = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'close') return null;
+        expect(call.method, 'prepare');
+        expect(call.arguments['kind'], 'byse');
+        expect(call.arguments['url'], 'https://bysebuho.com/e/pftg79z46k7x');
+        expect(call.arguments['bundledShell'], true);
+        prepares++;
+        throw PlatformException(code: 'SOURCE_ACCESS');
+      });
+      final api = BechiApi(
+        store: MemorySessionStore(),
+        transport: (method, path, body, scope) async {
+          if (path == 'titles/beast-games') {
+            return {
+              'data': {'id': titleId, 'kind': 'series'},
+            };
+          }
+          if (path == 'titles/$titleId/seasons') {
+            return {'data': seasonsFor(source)};
+          }
+          if (path.startsWith('playback/')) {
+            return {
+              'data': {'url': 'https://bysebuho.com/e/pftg79z46k7x'},
+            };
+          }
+          throw StateError(path);
+        },
+      );
+      final session = NativeSourceSession(api, source, onStatus: (_) {});
+      try {
+        await expectLater(
+          session.open(),
+          throwsA(
+            isA<ApiFailure>().having((e) => e.code, 'code', 'SOURCE_ACCESS'),
+          ),
+        );
+        expect(prepares, 1);
+        expect(session.current, isNull);
+      } finally {
+        await session.close();
+        api.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    },
+  );
   test(
     'C7 retries one temporary metadata timeout and keeps the same selected episode',
     () async {

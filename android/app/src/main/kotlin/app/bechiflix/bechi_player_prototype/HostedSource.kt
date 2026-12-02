@@ -43,7 +43,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
     private val handler = Handler(Looper.getMainLooper())
     private val origin = "https://bechi-flix.137-131-229-110.sslip.io"
     private val players = setOf("xn--tckasiu6cvova0eb5fua2449g98vg.best", "xn--80adalaab0boiodbce7addhh.delivery")
-    private val origins = (players + setOf("superflixapi.boats", "abyssplayer.com", "challenges.cloudflare.com", URI(origin).host)).map { "https://$it" }.toSet()
+    private val origins = (players + setOf("superflixapi.boats", "abyssplayer.com", "bysebuho.com", "n1mwq.org", "fpgvjbo5k8c8rd.org", "challenges.cloudflare.com", URI(origin).host)).map { "https://$it" }.toSet()
     private var web: WebView? = null
     private var injection: ScriptHandler? = null
     private var target = JSONObject()
@@ -95,16 +95,18 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         val parts = url.path.trim('/').split('/')
         if (kind == "superflix") {
             require(url.host == "superflixapi.boats" && Regex("^/(serie/[1-9][0-9]{0,8}/[1-9][0-9]?/[1-9][0-9]{0,2}|filme/[1-9][0-9]{0,8})$").matches(url.path))
+        } else if (kind == "byse") {
+            require(url.host == "bysebuho.com" && Regex("^/e/[A-Za-z0-9]{10,32}$").matches(url.path))
         } else {
             require(kind == "c7" && url.host == "abyssplayer.com" && Regex("^/[A-Za-z0-9_-]{5,32}$").matches(url.path))
         }
-        val root = if (kind == "c7" || movie) address else "https://superflixapi.boats/serie/${parts[1]}"
+        val root = if (kind != "superflix" || movie) address else "https://superflixapi.boats/serie/${parts[1]}"
         val retained = if (reusable && target.optString("root") == root) rootDocument?.let { frames[it] } else null
         pending?.let { fail(it, "SOURCE_REPLACED") }; pending = null
         cancelReads("SOURCE_REPLACED")
         dismissConfirmation()
         target = JSONObject().put("epoch", epoch).put("kind", kind).put("url", address).put("root", root)
-            .put("bundledShell", kind == "c7" && args["bundledShell"] == true)
+            .put("bundledShell", kind in setOf("c7", "byse") && args["bundledShell"] == true)
             .put("expectedTitle", title).put("movie", movie)
             .put("season", if (kind == "superflix") if (movie) 0 else parts[2].toInt() else (args["season"] as? Number)?.toInt() ?: 1)
             .put("episode", if (kind == "superflix") if (movie) 0 else parts[3].toInt() else (args["episode"] as? Number)?.toInt() ?: 1)
@@ -181,7 +183,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
 
     private fun loadShell() {
         val root = target.optString("root")
-        if (target.optString("kind") == "c7" && target.optBoolean("bundledShell")) {
+        if (target.optString("kind") in setOf("c7", "byse") && target.optBoolean("bundledShell")) {
             val html = "<!doctype html><html><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;background:#0b1018}iframe{border:0;width:100%;height:100%}</style><iframe title='Conexão da fonte' src='$root' allow='autoplay; encrypted-media'></iframe></html>"
             web?.loadDataWithBaseURL("$origin/native-source-shell.html", html, "text/html", "UTF-8", null)
             return
@@ -198,7 +200,14 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         return host == "challenges.cloudflare.com" ||
             host == "superflixapi.boats" && (path.startsWith("/serie/") || path.startsWith("/filme/") || path.startsWith("/player/redirect") || path.startsWith("/cdn-cgi/")) ||
             host in players && Regex("^/video/[a-f0-9]{32}$").matches(path) ||
-            target.optString("kind") == "c7" && uri.toString() == target.optString("url")
+            target.optString("kind") == "c7" && uri.toString() == target.optString("url") || isByseDocument(uri)
+    }
+
+    private fun isByseDocument(uri: Uri): Boolean {
+        if (target.optString("kind") != "byse" || uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.query != null || uri.fragment != null) return false
+        val source = Uri.parse(target.optString("url"))
+        if (uri.host == "bysebuho.com") return uri.path == source.path
+        return uri.host in setOf("n1mwq.org", "fpgvjbo5k8c8rd.org") && Regex("^/[A-Za-z0-9]{1,24}/" + source.lastPathSegment + "$"").matches(uri.path.orEmpty())
     }
 
     private fun receive(message: WebMessageCompat, origin: Uri, reply: JavaScriptReplyProxy) {
@@ -224,7 +233,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
             if (host == "challenges.cloudflare.com") { if (type == "human") showConfirmation(); return }
             val canonical = "https://$host${url.path}"
             val root = canonical == target.optString("root") || canonical == target.optString("url")
-            val player = target.optString("kind") == "c7" && root || host in players && Regex("^/video/[a-f0-9]{32}$").matches(url.path)
+            val player = isByseDocument(Uri.parse(url.toString())) || target.optString("kind") == "c7" && root || host in players && Regex("^/video/[a-f0-9]{32}$").matches(url.path)
             if (!root && !player) return
             val doc = data.optString("document")
             if (doc.isEmpty() || doc.length > 100) return

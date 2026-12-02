@@ -16,7 +16,12 @@
     return target?.kind === 'superflix' && location.origin === 'https://superflixapi.boats' && [target.root, target.url].includes(location.origin + location.pathname);
   }
   function playerPage() {
-    return target?.kind === 'c7' && location.origin + location.pathname === target.url || target?.kind === 'superflix' && players.has(location.hostname) && /^\/video\/[a-f0-9]{32}$/.test(location.pathname);
+    return bysePage() || target?.kind === 'c7' && location.origin + location.pathname === target.url || target?.kind === 'superflix' && players.has(location.hostname) && /^\/video\/[a-f0-9]{32}$/.test(location.pathname);
+  }
+  function bysePage() {
+    const id = target?.kind === 'byse' && /^https:\/\/bysebuho[.]com\/e\/([A-Za-z0-9]{10,32})$/.exec(target.url)?.[1];
+    return !!id && (location.hostname === 'bysebuho.com' && location.pathname === '/e/'+id ||
+      ['n1mwq.org','fpgvjbo5k8c8rd.org'].includes(location.hostname) && new RegExp('^/[A-Za-z0-9]{1,24}/'+id+'$').test(location.pathname));
   }
   function allowedMedia(value) {
     try { if (typeof value !== 'string' || !value.trim()) return false; const u = new URL(value, location.origin + location.pathname); return u.protocol === 'https:' && !u.username && !u.password && !u.port; } catch { return false; }
@@ -69,6 +74,13 @@
       if (!human && check?.getClientRects().length) { human = true; post('human'); }
       return;
     }
+    if (bysePage()) {
+      protect();
+      // This is the provider's human-verification gate, not a media control.
+      // Present the real document for the person; never click or solve it.
+      const gate = document.querySelector('.captcha-gate__intro');
+      if (!human && gate?.getClientRects().length) { human = true; post('human'); }
+    }
     if (rootPage() && !busy && !failed && prepared !== target.epoch) {
       if (!target.movie && typeof window.renderEpisodes !== 'function' || target.movie && typeof window.fetchBootstrapOptions !== 'function') return;
       const requested = target;
@@ -89,7 +101,7 @@
     if (!p) return;
     const config = p.getConfig?.() || {}, item = p.getPlaylistItem?.() || {}, name = config.title || document.title;
     const identity = /(\d+)\s*x\s*(\d+)/i.exec(name);
-    const matches = target.kind === 'c7' ? typeof document.title === 'string' && document.title.length < 512 && /\.(?:mp4|mkv|avi|mov|webm)\s*$/i.test(document.title) : normalize(name).includes(normalize(target.expectedTitle)) && (target.movie || identity && Number(identity[1]) === target.season && Number(identity[2]) === target.episode);
+    const matches = bysePage() || (target.kind === 'c7' ? typeof document.title === 'string' && document.title.length < 512 && /\.(?:mp4|mkv|avi|mov|webm)\s*$/i.test(document.title) : normalize(name).includes(normalize(target.expectedTitle)) && (target.movie || identity && Number(identity[1]) === target.season && Number(identity[2]) === target.episode));
     if (!matches) return;
     const rows = (item.sources?.length ? item.sources : item.file ? [{file: item.file, type: 'hls'}] : config.sources || []).filter(v => allowedMedia(v.file));
     if (!rows.length) return;

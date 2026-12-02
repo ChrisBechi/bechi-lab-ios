@@ -239,14 +239,20 @@ class NativeSourceSession {
         'O PC não disponibilizou o vídeo da SuperFlix. Confira se o conector local está iniciado no PC.',
       );
     }
-    if (url.host == 'abyssplayer.com' || url.host == 'superflixapi.boats') {
+    if (url.host == 'abyssplayer.com' ||
+        url.host == 'superflixapi.boats' ||
+        url.host == 'bysebuho.com') {
       final abyss = url.host == 'abyssplayer.com';
+      final byse = url.host == 'bysebuho.com';
       // A catalog episode can map to a different number in its provider's
       // guide (for example, a provider that inserts a pilot before season 1).
       // Keep catalog metadata intact and ask the provider for its URL's episode.
       final providerPath = url.pathSegments;
       final providerSeries =
-          !abyss && providerPath.length == 4 && providerPath.first == 'serie';
+          !abyss &&
+          !byse &&
+          providerPath.length == 4 &&
+          providerPath.first == 'serie';
       final providerSeason = providerSeries
           ? int.tryParse(providerPath[2])
           : null;
@@ -254,13 +260,13 @@ class NativeSourceSession {
           ? int.tryParse(providerPath[3])
           : null;
       onStatus(
-        abyss
+        abyss || byse
             ? 'Preparando o vídeo…'
             : 'Abrindo a SuperFlix pela rede deste aparelho…',
       );
       _hosted ??= HostedSource(
         onStatus: onStatus,
-        bundledShell: api.connection.isLocal,
+        bundledShell: api.connection.isLocal || byse,
       );
       try {
         late HostedPlayback local;
@@ -268,7 +274,11 @@ class NativeSourceSession {
           try {
             local = await _hosted!.prepare(
               url: url.toString(),
-              kind: abyss ? 'c7' : 'superflix',
+              kind: abyss
+                  ? 'c7'
+                  : byse
+                  ? 'byse'
+                  : 'superflix',
               title: '${p['title_name'] ?? source.example}',
               season:
                   providerSeason ??
@@ -399,6 +409,7 @@ class NativeSourceSession {
         url.hasFragment ||
         url.host == 'abyssplayer.com' ||
         url.host == 'superflixapi.boats' ||
+        url.host == 'bysebuho.com' ||
         p['mode'] == 'iframe') {
       throw const ApiFailure(
         'NATIVE_SOURCE',

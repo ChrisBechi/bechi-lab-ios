@@ -1,4 +1,6 @@
-Build 34 · Senha visível sob demanda e nova ordem do menu.
+Build 34 · Byse no player nativo, senha visível sob demanda e nova ordem do menu.
+
+Corrige a abertura de fontes Byse, incluindo Beast Games: a página do provedor passa pela preparação da fonte antes de o vídeo chegar ao decodificador. Compatível com o domínio de embed atual, preservando o arquivo do episódio escolhido. Se a fonte exigir confirmação humana, o app apresenta a página oficial para o usuário; depois retorna aos controles nativos. A confirmação não é resolvida automaticamente pelo app.
 
 A tela de login agora tem um ícone de olho à direita do campo Senha. A senha começa oculta; o botão alterna entre mostrar e ocultar o texto, com ícones próprios de iOS e Android e rótulos de acessibilidade em português.
 

@@ -35,15 +35,17 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
             let urlText = args["url"] as? String, let url = URL(string: urlText), url.scheme == "https", url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
             let epoch = args["epoch"] as? String, UUID(uuidString: epoch) != nil,
             let expected = args["expectedTitle"] as? String, !expected.isEmpty, expected.count < 300,
-            let kind = args["kind"] as? String, ["superflix", "c7"].contains(kind) else { fail(result, "SOURCE_INPUT"); return }
+            let kind = args["kind"] as? String, ["superflix", "c7", "byse"].contains(kind) else { fail(result, "SOURCE_INPUT"); return }
       let path = url.path
       if kind == "superflix" {
         guard url.host == "superflixapi.boats", path.range(of: "^/(serie/[1-9][0-9]{0,8}/[1-9][0-9]?/[1-9][0-9]{0,2}|filme/[1-9][0-9]{0,8})$", options: .regularExpression) != nil else { fail(result, "SOURCE_INPUT"); return }
+      } else if kind == "byse" {
+        guard url.host == "bysebuho.com", path.range(of: "^/e/[A-Za-z0-9]{10,32}$", options: .regularExpression) != nil else { fail(result, "SOURCE_INPUT"); return }
       } else {
         guard url.host == "abyssplayer.com", path.range(of: "^/[A-Za-z0-9_-]{5,32}$", options: .regularExpression) != nil else { fail(result, "SOURCE_INPUT"); return }
       }
       let components = path.split(separator: "/"), movie = components.first == "filme"
-      let root = kind == "c7" || movie ? urlText : "https://superflixapi.boats/serie/\(components[1])"
+      let root = kind != "superflix" || movie ? urlText : "https://superflixapi.boats/serie/\(components[1])"
       var config = args; config.removeValue(forKey: "script"); config["root"] = root; config["movie"] = movie
       if kind == "superflix" { config["season"] = movie ? 0 : Int(components[2])!; config["episode"] = movie ? 0 : Int(components[3])! }
       guard let data = try? JSONSerialization.data(withJSONObject: config), let json = String(data: data, encoding: .utf8) else { fail(result, "SOURCE_INPUT"); return }
@@ -168,7 +170,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   }
   private func loadSourceShell() {
     guard let root = target["root"] as? String, let epoch = target["epoch"] as? String else { return }
-    if target["kind"] as? String == "c7", target["bundledShell"] as? Bool == true {
+    if ["c7", "byse"].contains(target["kind"] as? String ?? ""), target["bundledShell"] as? Bool == true {
       // Local mode must not fetch its bootstrap document from the Oracle VM.
       // The only frame address here already passed the strict provider guard.
       let html = "<!doctype html><html><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;background:#0b1018}iframe{border:0;width:100%;height:100%}</style><iframe title='Conexão da fonte' src='\(root)' allow='autoplay; encrypted-media'></iframe></html>"
@@ -241,7 +243,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     var location = URLComponents(url: url, resolvingAgainstBaseURL: false)!; location.query = nil; location.fragment = nil
     let canonical = location.url!.absoluteString
     let root = canonical == target["root"] as? String || canonical == target["url"] as? String
-    let player = target["kind"] as? String == "c7" && root || players.contains(host) && url.path.range(of: "^/video/[a-f0-9]{32}$", options: .regularExpression) != nil
+    let player = isByseDocument(url) || target["kind"] as? String == "c7" && root || players.contains(host) && url.path.range(of: "^/video/[a-f0-9]{32}$", options: .regularExpression) != nil
     guard root || player else { return }
     awaitingSourceResponse = nil
     if type == "human" { showVerification(); return }
@@ -280,7 +282,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
 
   func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard navigationAction.targetFrame != nil, let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-    let appBootstrap = target["kind"] as? String == "c7" && target["bundledShell"] as? Bool == true && navigationAction.navigationType == .other
+    let appBootstrap = ["c7", "byse"].contains(target["kind"] as? String ?? "") && target["bundledShell"] as? Bool == true && navigationAction.navigationType == .other
     if HostedDocumentPolicy.allowsLocalFrame(url, mainFrame: navigationAction.targetFrame?.isMainFrame == true, appBootstrap: appBootstrap) {
       decisionHandler(.allow); return
     }
@@ -293,7 +295,10 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       return
     }
     let allowed = host == "challenges.cloudflare.com" || host == "superflixapi.boats" && (url.path.hasPrefix("/serie/") || url.path.hasPrefix("/filme/") || url.path.hasPrefix("/player/redirect") || url.path.hasPrefix("/cdn-cgi/")) || players.contains(host) && url.path.range(of: "^/video/[a-f0-9]{32}$", options: .regularExpression) != nil || target["kind"] as? String == "c7" && url.absoluteString == target["url"] as? String
-    decisionHandler(allowed || isC7Document(url) ? .allow : .cancel)
+    decisionHandler(allowed || isC7Document(url) || isByseDocument(url) ? .allow : .cancel)
+  }
+  private func isByseDocument(_ url: URL) -> Bool {
+    target["kind"] as? String == "byse" && HostedDocumentPolicy.allowsByse(url, source: target["url"] as? String ?? "")
   }
   private func isC7Document(_ url: URL) -> Bool {
     guard target["kind"] as? String == "c7", let expected = target["url"] as? String,
@@ -306,7 +311,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     guard pending != nil, let response = navigationResponse.response as? HTTPURLResponse,
           let url = response.url else { decisionHandler(.allow); return }
     let canonical = "https://" + (url.host ?? "") + url.path
-    let source = isC7Document(url) || canonical == target["root"] as? String || canonical == target["url"] as? String
+    let source = isC7Document(url) || isByseDocument(url) || canonical == target["root"] as? String || canonical == target["url"] as? String
     guard source else { decisionHandler(.allow); return }
     awaitingSourceResponse = nil
     diagnostic("source_response", ["status": response.statusCode])
