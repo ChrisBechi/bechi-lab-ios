@@ -305,12 +305,24 @@ void main() {
               await tester.pump();
             }
             await tester.tap(find.byKey(const Key('player-episodes')));
-            await tester.pump(const Duration(milliseconds: 400));
+            await until(
+              tester,
+              () => find
+                  .byKey(const Key('episodes-close'))
+                  .hitTestable()
+                  .evaluate()
+                  .isNotEmpty,
+              timeout: const Duration(seconds: 5),
+            );
             expect(find.byKey(const Key('episode-panel')), findsOneWidget);
             expect(find.text('Temporada 1'), findsOneWidget);
             expect(player.state.playing, isTrue);
-            await tester.binding.handlePopRoute();
-            await tester.pump(const Duration(milliseconds: 400));
+            expect(await tester.binding.handlePopRoute(), isTrue);
+            await until(
+              tester,
+              () => find.byKey(const Key('episode-panel')).evaluate().isEmpty,
+              timeout: const Duration(seconds: 5),
+            );
             expect(key.currentState, isNotNull);
             expect(find.byKey(const Key('episode-panel')), findsNothing);
             expect(key.currentState!.controls, isTrue);
@@ -324,7 +336,15 @@ void main() {
               Offset(0, -size.height * .7),
               1000,
             );
-            await tester.pump(const Duration(milliseconds: 400));
+            await until(
+              tester,
+              () => find
+                  .byKey(const Key('episodes-close'))
+                  .hitTestable()
+                  .evaluate()
+                  .isNotEmpty,
+              timeout: const Duration(seconds: 5),
+            );
             expect(find.byKey(const Key('episode-panel')), findsOneWidget);
             await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 350)),
@@ -332,7 +352,11 @@ void main() {
             await tester.pump();
             expect(player.state.position, greaterThan(before));
             await tester.tap(find.byKey(const Key('episodes-close')));
-            await tester.pump(const Duration(milliseconds: 400));
+            await until(
+              tester,
+              () => find.byKey(const Key('episode-panel')).evaluate().isEmpty,
+              timeout: const Duration(seconds: 5),
+            );
             expect(find.byKey(const Key('episode-panel')), findsNothing);
             expect(key.currentState!.controls, isFalse);
             outcome['episodes_button_swipe_back_and_video_clock'] = true;

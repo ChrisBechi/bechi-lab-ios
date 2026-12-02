@@ -10,6 +10,8 @@ A seleção mantém a fonte escolhida, inclusive entre episódios das alternativ
 
 Validação local: 111 testes Flutter passaram, incluindo gestos parciais, fechamento, rolagem lateral, seleção de temporada e capítulo, preservação da fonte e layouts de celular e tablet com texto ampliado. A build também exercita o painel por botão e gesto no simulador de iPhone, com o vídeo em reprodução.
 
+Conferência no iPhone: o usuário confirmou a abertura pelo botão e pelo gesto, com o vídeo continuando a reproduzir durante a navegação. O teste integrado de fechamento foi ajustado para aguardar o fim real da animação.
+
 Inclui as correções da build 34. A confirmação humana da Byse continua sendo feita pelo usuário na página oficial; a reprodução após essa confirmação ainda precisa de conferência no iPhone físico.
 
 IPA ARM64 sem assinatura para reassinar no SideStore. APK ARM64 de teste; uma assinatura diferente da instalação anterior exige desinstalar a cópia antiga, apagando login e dados locais no Android.
