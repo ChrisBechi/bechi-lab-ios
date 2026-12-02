@@ -281,119 +281,144 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
   );
 
   Widget _panel(BuildContext context, BoxConstraints box, double p) {
-    final padding = MediaQuery.paddingOf(context),
-        scaler = MediaQuery.textScalerOf(context);
+    final media = MediaQuery.of(context), padding = media.padding;
+    final tiny = box.maxWidth <= 650 || box.maxHeight <= 330;
+    final scaler = tiny
+        ? media.textScaler.clamp(maxScaleFactor: 1.15)
+        : media.textScaler;
+    final headingSize = tiny ? 16.0 : 19.0;
+    final seasonSize = tiny ? 11.5 : 13.0;
+    final episodeSize = tiny ? 12.5 : 14.0;
+    final descriptionSize = tiny ? 11.0 : 12.0;
     final scale = scaler.scale(14) / 14;
     final compact = box.maxHeight < 350 || scale > 1.4;
-    final titleLines = compact ? 1 : 2,
+    final titleLines = tiny
+            ? 2
+            : compact
+            ? 1
+            : 2,
         descriptionLines = compact && scale > 1.3 ? 1 : 2;
-    final headerHeight = math.max(44.0, scaler.scale(19) * 1.2 + 14);
-    final seasonHeight = math.max(38.0, scaler.scale(13) * 1.2 + 14);
+    final headerHeight = math.max(
+      tiny ? 36.0 : 44.0,
+      scaler.scale(headingSize) * 1.2 + (tiny ? 10 : 14),
+    );
+    final seasonHeight = math.max(
+      tiny ? 32.0 : 38.0,
+      scaler.scale(seasonSize) * 1.2 + (tiny ? 12 : 14),
+    );
     final metaHeight =
-        scaler.scale(14) * 1.25 * titleLines +
-        scaler.scale(12) * 1.3 * descriptionLines +
+        scaler.scale(episodeSize) * 1.25 * titleLines +
+        scaler.scale(descriptionSize) * 1.3 * descriptionLines +
         12;
     final height = box.maxHeight - padding.top - padding.bottom - 16;
     final listHeight = math.max(
       40.0,
-      height - headerHeight - seasonHeight - 20,
+      height - headerHeight - seasonHeight - (tiny ? 14 : 20),
     );
     final imageHeight = math.max(36.0, listHeight - metaHeight);
     final width = math.min(
-      (box.maxWidth * .41).clamp(200.0, 440.0),
+      tiny
+          ? (box.maxWidth * .34).clamp(160.0, 216.0)
+          : (box.maxWidth * .41).clamp(200.0, 440.0),
       imageHeight * 16 / 9,
     );
-    final gutter = math.max(18.0, box.maxWidth * .025);
+    final gutter = math.max(tiny ? 12.0 : 18.0, box.maxWidth * .025);
     final detailsOpacity = ((p - .62) / .38).clamp(0.0, 1.0);
     final headerOpacity = ((p - .78) / .22).clamp(0.0, 1.0);
-    _cardExtent = width + 14;
-    final chipWidth = math.max(128.0, scaler.scale(13) * 9.1 + 32);
+    final cardGap = tiny ? 10.0 : 14.0;
+    _cardExtent = width + cardGap;
+    final chipWidth = tiny
+        ? math.max(104.0, scaler.scale(seasonSize) * 7.4 + 22)
+        : math.max(128.0, scaler.scale(seasonSize) * 9.1 + 32);
     _seasonExtent = chipWidth + 8;
     final season = widget.seasons[_season.clamp(0, widget.seasons.length - 1)];
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        padding.left + gutter,
-        padding.top + 8,
-        padding.right,
-        padding.bottom + 8,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          IgnorePointer(
-            ignoring: p < .85,
-            child: Opacity(
-              opacity: headerOpacity,
-              child: SizedBox(
-                height: headerHeight,
-                child: Padding(
-                  padding: EdgeInsets.only(right: gutter),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Episódios',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w600,
+    return MediaQuery(
+      data: media.copyWith(textScaler: scaler),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          padding.left + gutter,
+          padding.top + 8,
+          padding.right,
+          padding.bottom + 8,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IgnorePointer(
+              ignoring: p < .85,
+              child: Opacity(
+                opacity: headerOpacity,
+                child: SizedBox(
+                  height: headerHeight,
+                  child: Padding(
+                    padding: EdgeInsets.only(right: gutter),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Episódios',
+                            style: TextStyle(
+                              fontSize: headingSize,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        key: const Key('episodes-close'),
-                        onPressed: close,
-                        tooltip: 'Fechar episódios',
-                        icon: const Icon(Icons.close, size: 26),
-                      ),
-                    ],
+                        IconButton(
+                          key: const Key('episodes-close'),
+                          onPressed: close,
+                          tooltip: 'Fechar episódios',
+                          icon: Icon(Icons.close, size: tiny ? 22 : 26),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          IgnorePointer(
-            ignoring: p < .85,
-            child: Opacity(
-              opacity: headerOpacity,
-              child: SizedBox(
-                height: seasonHeight,
-                child: Scrollbar(
-                  controller: _seasons,
-                  scrollbarOrientation: ScrollbarOrientation.bottom,
-                  child: ListView.separated(
-                    key: const Key('episode-seasons'),
+            IgnorePointer(
+              ignoring: p < .85,
+              child: Opacity(
+                opacity: headerOpacity,
+                child: SizedBox(
+                  height: seasonHeight,
+                  child: Scrollbar(
                     controller: _seasons,
-                    scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.only(right: gutter),
-                    itemCount: widget.seasons.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, index) => SizedBox(
-                      width: chipWidth,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: TextButton(
-                          key: ValueKey(
-                            'episode-season-${widget.seasons[index].number}',
-                          ),
-                          style: TextButton.styleFrom(
-                            backgroundColor: _season == index
-                                ? Colors.white
-                                : const Color(0xC0333333),
-                            foregroundColor: _season == index
-                                ? Colors.black
-                                : Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
+                    scrollbarOrientation: ScrollbarOrientation.bottom,
+                    child: ListView.separated(
+                      key: const Key('episode-seasons'),
+                      controller: _seasons,
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.only(right: gutter),
+                      itemCount: widget.seasons.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) => SizedBox(
+                        width: chipWidth,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: TextButton(
+                            key: ValueKey(
+                              'episode-season-${widget.seasons[index].number}',
                             ),
-                            padding: EdgeInsets.zero,
-                          ),
-                          onPressed: () {
-                            setState(() => _season = index);
-                            _scrollToCurrent();
-                          },
-                          child: Text(
-                            'Temporada ${widget.seasons[index].number}',
-                            style: const TextStyle(fontSize: 13),
+                            style: TextButton.styleFrom(
+                              backgroundColor: _season == index
+                                  ? Colors.white
+                                  : const Color(0xC0333333),
+                              foregroundColor: _season == index
+                                  ? Colors.black
+                                  : Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              padding: EdgeInsets.zero,
+                            ),
+                            onPressed: () {
+                              setState(() => _season = index);
+                              _scrollToCurrent();
+                            },
+                            child: Text(
+                              'Temporada ${widget.seasons[index].number}',
+                              style: TextStyle(fontSize: seasonSize),
+                            ),
                           ),
                         ),
                       ),
@@ -402,145 +427,158 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            height: listHeight,
-            child: season.episodes.isEmpty
-                ? const Center(
-                    child: Text('Nenhum episódio disponível nesta fonte.'),
-                  )
-                : Scrollbar(
-                    controller: _episodes,
-                    scrollbarOrientation: ScrollbarOrientation.bottom,
-                    child: ListView.separated(
-                      key: ValueKey('episode-cards-${season.number}'),
+            SizedBox(height: tiny ? 8 : 14),
+            SizedBox(
+              height: listHeight,
+              child: season.episodes.isEmpty
+                  ? const Center(
+                      child: Text('Nenhum episódio disponível nesta fonte.'),
+                    )
+                  : Scrollbar(
                       controller: _episodes,
-                      scrollDirection: Axis.horizontal,
-                      scrollCacheExtent: ScrollCacheExtent.pixels(width),
-                      padding: EdgeInsets.only(right: gutter),
-                      itemCount: season.episodes.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 14),
-                      itemBuilder: (context, index) {
-                        final ep = season.episodes[index],
-                            active = ep.id == widget.activeEpisodeId;
-                        return SizedBox(
-                          width: width,
-                          child: Semantics(
-                            selected: active,
-                            button: true,
-                            label:
-                                'Episódio ${ep.number}. ${ep.name}. ${ep.synopsis}',
-                            child: InkWell(
-                              key: ValueKey('player-episode-${ep.id}'),
-                              onTap: () => _select(ep),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  AspectRatio(
-                                    aspectRatio: 16 / 9,
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          _EpisodeArt(ep.thumbnail),
-                                          if (active ||
-                                              (ep.runtimeSeconds ?? 0) > 0)
-                                            Positioned(
-                                              bottom: 7,
-                                              right: 7,
-                                              child: DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  color: active
-                                                      ? const Color(0xE00083B2)
-                                                      : Colors.black.withValues(
-                                                          alpha: .8,
+                      scrollbarOrientation: ScrollbarOrientation.bottom,
+                      child: ListView.separated(
+                        key: ValueKey('episode-cards-${season.number}'),
+                        controller: _episodes,
+                        scrollDirection: Axis.horizontal,
+                        scrollCacheExtent: ScrollCacheExtent.pixels(width),
+                        padding: EdgeInsets.only(right: gutter),
+                        itemCount: season.episodes.length,
+                        separatorBuilder: (_, _) => SizedBox(width: cardGap),
+                        itemBuilder: (context, index) {
+                          final ep = season.episodes[index],
+                              active = ep.id == widget.activeEpisodeId;
+                          return SizedBox(
+                            width: width,
+                            child: Semantics(
+                              selected: active,
+                              button: true,
+                              label:
+                                  'Episódio ${ep.number}. ${ep.name}. ${ep.synopsis}',
+                              child: InkWell(
+                                key: ValueKey('player-episode-${ep.id}'),
+                                onTap: () => _select(ep),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    AspectRatio(
+                                      aspectRatio: 16 / 9,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            _EpisodeArt(
+                                              ep.thumbnail,
+                                              iconSize: tiny ? 26 : 34,
+                                            ),
+                                            if (active ||
+                                                (ep.runtimeSeconds ?? 0) > 0)
+                                              Positioned(
+                                                bottom: 7,
+                                                right: 7,
+                                                child: DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    color: active
+                                                        ? const Color(
+                                                            0xE00083B2,
+                                                          )
+                                                        : Colors.black
+                                                              .withValues(
+                                                                alpha: .8,
+                                                              ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          5,
                                                         ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(5),
-                                                ),
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 3,
+                                                  ),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 3,
+                                                        ),
+                                                    child: Text(
+                                                      active
+                                                          ? 'Em reprodução'
+                                                          : '${(ep.runtimeSeconds! / 60).ceil()} min',
+                                                      style: TextStyle(
+                                                        fontSize: tiny ? 9 : 10,
+                                                        fontWeight:
+                                                            FontWeight.w600,
                                                       ),
-                                                  child: Text(
-                                                    active
-                                                        ? 'Em reprodução'
-                                                        : '${(ep.runtimeSeconds! / 60).ceil()} min',
-                                                    style: const TextStyle(
-                                                      fontSize: 10,
-                                                      fontWeight:
-                                                          FontWeight.w600,
                                                     ),
                                                   ),
                                                 ),
                                               ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 7),
+                                    Opacity(
+                                      opacity: detailsOpacity,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${ep.number}. ${ep.name}',
+                                            maxLines: titleLines,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: episodeSize,
+                                              height: 1.25,
+                                              fontWeight: FontWeight.w600,
                                             ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            ep.synopsis.isEmpty
+                                                ? 'Sinopse indisponível para este episódio.'
+                                                : ep.synopsis,
+                                            maxLines: descriptionLines,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: Colors.white60,
+                                              fontSize: descriptionSize,
+                                              height: 1.3,
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 7),
-                                  Opacity(
-                                    opacity: detailsOpacity,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${ep.number}. ${ep.name}',
-                                          maxLines: titleLines,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            height: 1.25,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          ep.synopsis.isEmpty
-                                              ? 'Sinopse indisponível para este episódio.'
-                                              : ep.synopsis,
-                                          maxLines: descriptionLines,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white60,
-                                            fontSize: 12,
-                                            height: 1.3,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _EpisodeArt extends StatelessWidget {
-  const _EpisodeArt(this.path);
+  const _EpisodeArt(this.path, {this.iconSize = 34});
   final String? path;
+  final double iconSize;
   @override
   Widget build(BuildContext context) {
-    const fallback = ColoredBox(
+    final fallback = ColoredBox(
       color: Color(0xff172633),
       child: Center(
-        child: Icon(Icons.play_circle_outline, color: Colors.white38, size: 34),
+        child: Icon(
+          Icons.play_circle_outline,
+          color: Colors.white38,
+          size: iconSize,
+        ),
       ),
     );
     final url = (ServerScope.maybeOf(context)?.connection ?? ServerConnection())

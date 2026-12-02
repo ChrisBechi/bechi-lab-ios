@@ -4,6 +4,8 @@ Nas séries, arrastar para cima com os controles ocultos revela uma lista horizo
 
 As temporadas ficam na faixa superior, com rolagem lateral independente dos cards. Cada episódio tem imagem, título, descrição, duração e indicação do capítulo em reprodução. A lista abre na temporada e no episódio atuais. Arrastar para baixo, tocar no fundo, usar o botão de fechar ou Voltar fecha o painel. O vídeo continua montado e reproduzindo durante a navegação.
 
+Telas muito pequenas recebem título, seletor de temporada, cards e espaçamentos menores. Esse ajuste é limitado ao painel do player nessas telas; celulares maiores e tablets mantêm as proporções anteriores.
+
 A seleção mantém a fonte escolhida, inclusive entre episódios das alternativas MixDrop, Byse e DoodStream. Tocar no episódio atual apenas fecha a lista. Filmes e canais ao vivo preservam os controles existentes.
 
 Validação local: 110 testes Flutter passaram, incluindo gestos parciais, fechamento, rolagem lateral, seleção de temporada e capítulo, preservação da fonte e layouts de celular e tablet com texto ampliado. A build também exercita o painel por botão e gesto no simulador de iPhone, com o vídeo em reprodução.
