@@ -5,6 +5,7 @@ import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/catalog.dart';
 
 class CatalogApi extends BechiApi {
+  final requests = <String>[];
   final title = {
     'id': '123',
     'slug': 'serie',
@@ -19,6 +20,7 @@ class CatalogApi extends BechiApi {
     Map<String, dynamic>? body,
     CancelScope? scope,
   }) async {
+    requests.add(path);
     if (path == 'genres') {
       return [
         {'slug': 'drama', 'name': 'Drama'},
@@ -164,6 +166,20 @@ void main() {
         tester.getCenter(find.byType(Image).first).dx,
         closeTo(config.$2.width / 2, .1),
       );
+      expect(find.text('Em alta na Netflix'), findsOneWidget);
+      final home = find.text('Início');
+      final series = find.text('Séries');
+      expect(tester.getCenter(series).dx, lessThan(tester.getCenter(home).dx));
+      await tester.tap(series);
+      await tester.pumpAndSettle();
+      expect(
+        api.requests.any(
+          (path) => path.startsWith('titles?') && path.contains('kind=series'),
+        ),
+        isTrue,
+      );
+      await tester.tap(find.text('Início'));
+      await tester.pumpAndSettle();
       expect(find.text('Em alta na Netflix'), findsOneWidget);
       expect(find.text('Continuar assistindo'), findsNothing);
       expect(find.text('1'), findsOneWidget);

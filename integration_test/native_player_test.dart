@@ -75,9 +75,9 @@ void main() {
     testWidgets(
       'iOS 26 mounts, synchronizes and removes the UIKit tab controller',
       (tester) async {
-        const labels = ['Início', 'Filmes', 'Séries', 'Ao vivo', 'Minha lista'];
+        const labels = ['Séries', 'Filmes', 'Início', 'Ao vivo', 'Minha lista'];
         expect(await IosCatalogTabs.available(), isTrue);
-        final index = ValueNotifier<int>(0);
+        final index = ValueNotifier<int>(2);
         addTearDown(index.dispose);
         await tester.pumpWidget(
           MaterialApp(
@@ -109,7 +109,7 @@ void main() {
           fail('Expected native tab $expected, got $state');
         }
 
-        final initial = await waitForNativeIndex(0);
+        final initial = await waitForNativeIndex(2);
         expect(initial?['labels'], labels);
         expect(initial?['height'], greaterThan(0));
         index.value = 3;

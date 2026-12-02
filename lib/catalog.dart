@@ -212,6 +212,7 @@ class _CatalogHomeState extends State<CatalogHome> {
   final visited = <int>{0};
   final views = List.generate(5, (_) => GlobalKey<_FeedState>());
   static const names = ['Início', 'Filmes', 'Séries', 'Ao vivo', 'Minha lista'];
+  static const tabOrder = [2, 1, 0, 3, 4];
   static const icons = [
     Icons.home_outlined,
     Icons.movie_outlined,
@@ -240,13 +241,14 @@ class _CatalogHomeState extends State<CatalogHome> {
       CupertinoIcons.antenna_radiowaves_left_right,
       CupertinoIcons.bookmark,
     ];
-    final items = List.generate(
-      names.length,
-      (i) => BottomNavigationBarItem(
-        icon: Icon(apple(context) ? appleIcons[i] : icons[i], size: 19),
-        label: names[i],
-      ),
-    );
+    final displayIndex = tabOrder.indexOf(tab);
+    final items = [
+      for (final i in tabOrder)
+        BottomNavigationBarItem(
+          icon: Icon(apple(context) ? appleIcons[i] : icons[i], size: 19),
+          label: names[i],
+        ),
+    ];
     final wide = MediaQuery.sizeOf(context).width > 1000;
     final glass = apple(context) && nativeTabs;
     final inset = glass ? 74.0 + MediaQuery.viewPaddingOf(context).bottom : 0.0;
@@ -268,20 +270,24 @@ class _CatalogHomeState extends State<CatalogHome> {
     );
     void switchTab(int index) {
       Navigator.of(context).popUntil((route) => route.isFirst);
-      select(index);
+      select(tabOrder[index]);
     }
 
     Widget tabs() => glass
         ? SizedBox(
             height: inset,
             child: IosCatalogTabs(
-              index: tab,
-              labels: names,
+              index: displayIndex,
+              labels: [for (final i in tabOrder) names[i]],
               onSelected: switchTab,
             ),
           )
         : apple(context)
-        ? CupertinoTabBar(items: items, currentIndex: tab, onTap: switchTab)
+        ? CupertinoTabBar(
+            items: items,
+            currentIndex: displayIndex,
+            onTap: switchTab,
+          )
         : NavigationBar(
             height: 58,
             backgroundColor: const Color(0xff101720),
@@ -295,7 +301,7 @@ class _CatalogHomeState extends State<CatalogHome> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            selectedIndex: tab,
+            selectedIndex: displayIndex,
             onDestinationSelected: switchTab,
             destinations: [
               for (final item in items)
@@ -356,8 +362,8 @@ class _CatalogHomeState extends State<CatalogHome> {
             ? Row(
                 children: [
                   NavigationRail(
-                    selectedIndex: tab,
-                    onDestinationSelected: select,
+                    selectedIndex: displayIndex,
+                    onDestinationSelected: (index) => select(tabOrder[index]),
                     labelType: NavigationRailLabelType.all,
                     destinations: [
                       for (final item in items)

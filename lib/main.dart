@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute, CupertinoIcons;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'catalog.dart';
@@ -175,6 +175,7 @@ class NativeLogin extends StatefulWidget {
 class _NativeLoginState extends State<NativeLogin> {
   final email = TextEditingController(), password = TextEditingController();
   bool busy = false;
+  bool passwordVisible = false;
   String? error;
   Future<void> login() async {
     if (busy) return;
@@ -230,7 +231,7 @@ class _NativeLoginState extends State<NativeLogin> {
         TextField(
           key: Key(secret ? 'login-password' : 'login-email'),
           controller: controller,
-          obscureText: secret,
+          obscureText: secret && !passwordVisible,
           autocorrect: false,
           enableSuggestions: false,
           keyboardType: secret
@@ -243,6 +244,30 @@ class _NativeLoginState extends State<NativeLogin> {
           onSubmitted: secret ? (_) => login() : null,
           style: const TextStyle(fontSize: 16),
           decoration: InputDecoration(
+            suffixIcon: secret
+                ? IconButton(
+                    key: const Key('login-password-visibility'),
+                    tooltip: passwordVisible
+                        ? 'Ocultar senha'
+                        : 'Mostrar senha',
+                    onPressed: busy
+                        ? null
+                        : () => setState(
+                            () => passwordVisible = !passwordVisible,
+                          ),
+                    icon: Icon(
+                      Theme.of(context).platform == TargetPlatform.iOS
+                          ? passwordVisible
+                                ? CupertinoIcons.eye_slash
+                                : CupertinoIcons.eye
+                          : passwordVisible
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 22,
+                      color: const Color(0xffa8c4d7),
+                    ),
+                  )
+                : null,
             filled: true,
             fillColor: const Color(0xff0d131b),
             contentPadding: const EdgeInsets.symmetric(

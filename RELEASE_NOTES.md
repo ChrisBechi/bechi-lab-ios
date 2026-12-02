@@ -1,9 +1,7 @@
-Build 33 · iOS: recuperação de erros temporários na abertura da fonte.
+Build 34 · Senha visível sob demanda e nova ordem do menu.
 
-Ao receber HTTP 429 ou 5xx da página da fonte, o conector do iPhone tenta novamente até duas vezes, com espera progressiva. O prazo total de preparação continua limitado. Retry-After numérico ou em data HTTP é respeitado; se a fonte exigir uma espera longa, o erro é mostrado em vez de repetir antes do prazo.
+A tela de login agora tem um ícone de olho à direita do campo Senha. A senha começa oculta; o botão alterna entre mostrar e ocultar o texto, com ícones próprios de iOS e Android e rótulos de acessibilidade em português.
 
-A página e os dados persistentes da sessão são preservados. A interface informa que está repetindo a abertura. Ao sair do player, trocar de episódio ou encerrar a preparação, as tentativas pendentes são canceladas. Recusas de acesso, episódios ausentes e documentos de verificação humana mantêm seu tratamento próprio.
+O menu passa a seguir a ordem Séries, Filmes, Início, Ao vivo e Minha lista. O app continua iniciando no Início, agora na terceira posição. A navegação preserva as páginas, o histórico e a seleção correta no menu UIKit do iOS 26 e nas alternativas Cupertino e Material.
 
-Se a falha persistir, a mensagem informa o status HTTP da página, facilitando o diagnóstico de As Telefonistas. Esta build não certifica a recuperação da fonte no iPhone real; precisa de nova conferência após a instalação.
-
-Inclui Online/Local e as demais mudanças da build 32. IPA ARM64 sem assinatura para reassinar no SideStore. APK ARM64 de teste; se a assinatura da instalação anterior for diferente, é necessário desinstalá-la, apagando o login e os dados locais do app no Android.
+Inclui Online/Local, as artes e as correções de reprodução das builds anteriores. IPA ARM64 sem assinatura para reassinar no SideStore. APK ARM64 de teste; uma assinatura diferente da instalação anterior exige desinstalar a cópia antiga, apagando login e dados locais no Android.

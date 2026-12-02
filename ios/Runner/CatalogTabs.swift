@@ -68,7 +68,7 @@ private final class CatalogTabView: NSObject, FlutterPlatformView, UITabBarContr
     tabs.mode = .tabBar
     // Confine the compact bottom tab arrangement to this control on iPad.
     tabs.traitOverrides.horizontalSizeClass = .compact
-    let symbols = ["house", "film", "tv", "antenna.radiowaves.left.and.right", "bookmark"]
+    let symbols = ["tv", "film", "house", "antenna.radiowaves.left.and.right", "bookmark"]
     let labels = args["labels"] as? [String] ?? []
     tabs.viewControllers = zip(labels, symbols).enumerated().map { index, pair in
       let content = UIViewController()
