@@ -1,11 +1,9 @@
-Build 32 · Online ou Local no iPhone e Android.
+Build 33 · iOS: recuperação de erros temporários na abertura da fonte.
 
-Escolha a conexão em Configurações → Servidor ou pelo botão “Servidor” da tela de login. Online usa a Oracle. Local usa o PC, inicialmente em http://192.168.0.5:3000, com endereço editável e teste de conexão antes de aplicar. A escolha fica salva; cada servidor conserva sua própria sessão de login. Também é possível escolher outro servidor se o PC estiver desligado durante a abertura do app.
+Ao receber HTTP 429 ou 5xx da página da fonte, o conector do iPhone tenta novamente até duas vezes, com espera progressiva. O prazo total de preparação continua limitado. Retry-After numérico ou em data HTTP é respeitado; se a fonte exigir uma espera longa, o erro é mostrado em vez de repetir antes do prazo.
 
-No modo Local, a preparação da SuperFlix é feita pelo conector do PC. O bootstrap da C7 usa uma página incorporada ao app, sem buscar essa página na Oracle. O PC deve estar ligado, com os serviços do Bechi Flix iniciados, na mesma rede do celular. No iPhone, autorize “Rede Local” quando solicitado. Pode ser necessário entrar na conta no primeiro acesso ao servidor local.
+A página e os dados persistentes da sessão são preservados. A interface informa que está repetindo a abertura. Ao sair do player, trocar de episódio ou encerrar a preparação, as tentativas pendentes são canceladas. Recusas de acesso, episódios ausentes e documentos de verificação humana mantêm seu tratamento próprio.
 
-Seletores de fonte ficam ocultos quando existe somente uma opção, nos detalhes, na prévia de canais e no player ao vivo. As opções continuam disponíveis quando há duas ou mais fontes.
+Se a falha persistir, a mensagem informa o status HTTP da página, facilitando o diagnóstico de As Telefonistas. Esta build não certifica a recuperação da fonte no iPhone real; precisa de nova conferência após a instalação.
 
-Inclui as correções da build 31 para a página de confirmação da fonte, o espaçamento de “Opções” e as artes de abertura. Não resolve verificações humanas automaticamente. A reprodução real no iPhone ainda precisa de conferência após a instalação.
-
-IPA ARM64 sem assinatura, para reassinar no SideStore. APK ARM64 para Android. As compilações executam a análise estática, os testes Flutter e as verificações nativas disponíveis no CI.
+Inclui Online/Local e as demais mudanças da build 32. IPA ARM64 sem assinatura para reassinar no SideStore. APK ARM64 de teste; se a assinatura da instalação anterior for diferente, é necessário desinstalá-la, apagando o login e os dados locais do app no Android.

@@ -77,6 +77,9 @@ class HostedSource {
     try {
       return jsonMap(await _channel.invokeMethod<dynamic>(method, arguments));
     } on PlatformException catch (e) {
+      final status = e.details is Map
+          ? ((e.details as Map)['http_status'] as num?)?.toInt()
+          : null;
       throw ApiFailure(e.code, switch (e.code) {
         'SOURCE_DNS' => 'A rede não conseguiu localizar o endereço da fonte.',
         'SOURCE_CONNECTION' => 'Não foi possível conectar à fonte de vídeo.',
@@ -84,7 +87,9 @@ class HostedSource {
         'SOURCE_ACCESS' => 'A fonte recusou o acesso ao episódio.',
         'SOURCE_NOT_FOUND' => 'O episódio não está disponível nesta fonte.',
         'SOURCE_UNAVAILABLE' =>
-          'A fonte está indisponível. Tente novamente em instantes.',
+          status == null
+              ? 'A fonte está indisponível. Tente novamente em instantes.'
+              : 'A página da fonte respondeu HTTP $status. Tente novamente em instantes.',
         'SOURCE_TIMEOUT' => 'A fonte demorou a responder. Tente novamente.',
         'SOURCE_READ_NETWORK' =>
           'A conexão com o arquivo de vídeo foi interrompida. Tente novamente.',
@@ -217,6 +222,7 @@ class HostedSource {
       onStatus?.call(switch (phase) {
         'waiting' => 'Aguardando a fonte liberar o vídeo…',
         'human' => 'Confirmação humana necessária na fonte.',
+        'retrying' => 'A fonte está ocupada. Tentando abrir novamente…',
         _ => 'Preparando o episódio…',
       });
     };

@@ -36,6 +36,22 @@ struct HostedPreparationChecks {
     }
     check(HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:blank")!, mainFrame: true, appBootstrap: true), "The app's bundled bootstrap can initialize without a remote server")
     check(!HostedDocumentPolicy.allowsLocalFrame(URL(string: "about:srcdoc")!, mainFrame: true, appBootstrap: true), "An embedded widget still cannot replace the app bootstrap")
+    var retries = HostedResponseRetries()
+    check(retries.delay(status: 503, retryAfter: nil) == 2, "A temporary provider error waits before the first retry")
+    check(retries.delay(status: 502, retryAfter: nil) == 5, "The second retry backs off")
+    check(retries.delay(status: 500, retryAfter: nil) == nil, "A source cannot retry indefinitely")
+    for status in [200, 401, 403, 404, 410, 451] {
+      var denied = HostedResponseRetries()
+      check(denied.delay(status: status, retryAfter: nil) == nil && denied.attempts == 0, "Status \(status) is never turned into a retry")
+    }
+    var rateLimited = HostedResponseRetries()
+    check(rateLimited.delay(status: 429, retryAfter: "8") == 8, "A numeric Retry-After is honored")
+    check(rateLimited.delay(status: 429, retryAfter: "120") == nil, "A long rate limit ends explicitly instead of retrying too early")
+    var dated = HostedResponseRetries()
+    check(dated.delay(status: 503, retryAfter: "Thu, 01 Jan 1970 00:00:10 GMT", now: Date(timeIntervalSince1970: 0)) == 10, "An HTTP-date Retry-After is honored")
+    var invalid = HostedResponseRetries()
+    check(invalid.delay(status: 500, retryAfter: "NaN") == nil, "A nonfinite delay is rejected")
+    check(invalid.delay(status: 500, retryAfter: "invalid") == 2, "An invalid Retry-After uses the bounded default")
     print("Hosted iOS checks passed: \(checks)")
   }
 }

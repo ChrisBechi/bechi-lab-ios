@@ -41,3 +41,30 @@ enum HostedDocumentPolicy {
     return ["about:blank", "about:srcdoc"].contains(url.absoluteString)
   }
 }
+
+/// A short, bounded recovery for a provider's temporary HTTP failure.
+/// Access denials, missing episodes and verification documents are not retried.
+struct HostedResponseRetries {
+  private(set) var attempts = 0
+
+  mutating func delay(status: Int, retryAfter: String?, now: Date = Date()) -> TimeInterval? {
+    guard attempts < 2, status == 429 || (500...599).contains(status) else { return nil }
+    var interval: TimeInterval = attempts == 0 ? 2 : 5
+    if let raw = retryAfter?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+      var requested = Double(raw)
+      if requested == nil {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        requested = formatter.date(from: raw)?.timeIntervalSince(now)
+      }
+      if let requested = requested {
+        guard requested.isFinite, requested <= 15 else { return nil }
+        interval = max(interval, requested)
+      }
+    }
+    attempts += 1
+    return interval
+  }
+}

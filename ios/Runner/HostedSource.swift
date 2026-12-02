@@ -10,6 +10,8 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   private var pending: FlutterResult?
   private var timeout: DispatchWorkItem?
   private var preparationBudget = HostedPreparationBudget()
+  private var responseRetries = HostedResponseRetries()
+  private var retryWork: DispatchWorkItem?
   private var awaitingSourceResponse: String?
   private var verification: UINavigationController?
   private var channel: FlutterMethodChannel?
@@ -47,6 +49,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       guard let data = try? JSONSerialization.data(withJSONObject: config), let json = String(data: data, encoding: .utf8) else { fail(result, "SOURCE_INPUT"); return }
       let retainedFrame = reusable && target["root"] as? String == root ? framesForRoot(root) : nil
       awaitingSourceResponse = nil
+      retryWork?.cancel(); retryWork = nil; responseRetries = HostedResponseRetries()
       reusable = false; sourceValidated = false
       pending?(FlutterError(code: "SOURCE_REPLACED", message: "A solicitação da fonte mudou.", details: nil))
       pending = result; target = config; frames.removeAll(); timeout?.cancel(); startedAt = Date()
@@ -116,6 +119,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     case "close":
       guard let args = call.arguments as? [String: Any], args["epoch"] as? String == target["epoch"] as? String else { result(nil); return }
       awaitingSourceResponse = nil; timeout?.cancel(); timeout = nil
+      retryWork?.cancel(); retryWork = nil
       pending?(FlutterError(code: "SOURCE_CLOSED", message: "Reprodução encerrada.", details: nil)); pending = nil
       dismissVerification(); web?.stopLoading(); web?.removeFromSuperview()
       web?.configuration.userContentController.removeScriptMessageHandler(forName: "bechiHosted")
@@ -180,6 +184,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   }
   private func reloadVisibleSource() {
     guard verification != nil, pending != nil else { return }
+    retryWork?.cancel(); retryWork = nil; responseRetries = HostedResponseRetries()
     frames.removeAll(); sourceValidated = false; awaitingSourceResponse = nil
     preparationBudget.restart(now: ProcessInfo.processInfo.systemUptime)
     pausePreparationTimeout()
@@ -225,8 +230,8 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     guard let screen = verification else { return }; verification = nil
     screen.dismiss(animated: false) { [weak self] in self?.attachHidden() }
   }
-  private func fail(_ result: FlutterResult, _ code: String) { result(FlutterError(code: code, message: "A fonte não concluiu a preparação. Tente novamente.", details: nil)) }
-  private func finishFailure(_ code: String) { diagnostic("failure", ["code": code]); reusable = false; timeout?.cancel(); timeout = nil; dismissVerification(); guard let callback = pending else { return }; pending = nil; fail(callback, code) }
+  private func fail(_ result: FlutterResult, _ code: String, details: [String: Any]? = nil) { result(FlutterError(code: code, message: "A fonte não concluiu a preparação. Tente novamente.", details: details)) }
+  private func finishFailure(_ code: String, details: [String: Any]? = nil) { diagnostic("failure", ["code": code]); reusable = false; timeout?.cancel(); timeout = nil; retryWork?.cancel(); retryWork = nil; dismissVerification(); guard let callback = pending else { return }; pending = nil; fail(callback, code, details: details) }
 
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     guard let data = message.body as? [String: Any], let epoch = data["epoch"] as? String, epoch == target["epoch"] as? String,
@@ -266,6 +271,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     guard type == "ready", player, let value = data["url"] as? String, let media = URL(string: value), safeMedia(media), let key = data["document"] as? String,
           let variants = data["variants"] as? [[String: Any]], !variants.isEmpty, variants.count <= 12 else { return }
     timeout?.cancel(); timeout = nil; dismissVerification()
+    retryWork?.cancel(); retryWork = nil
     guard let callback = pending else { return }; pending = nil
     reusable = true
     diagnostic("ready", ["format": data["format"] ?? "hls", "variants": variants.count])
@@ -310,6 +316,22 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       decisionHandler(.allow)
       return
     }
+    if verification == nil,
+       let delay = responseRetries.delay(status: response.statusCode, retryAfter: response.value(forHTTPHeaderField: "Retry-After")),
+       let epoch = target["epoch"] as? String {
+      decisionHandler(.cancel)
+      diagnostic("source_retry", ["status": response.statusCode, "attempt": responseRetries.attempts])
+      channel?.invokeMethod("phase", arguments: ["epoch": epoch, "phase": "retrying"])
+      frames.removeAll(); sourceValidated = false
+      let work = DispatchWorkItem { [weak self] in
+        guard let self = self, self.pending != nil, self.target["epoch"] as? String == epoch, self.verification == nil else { return }
+        self.retryWork = nil
+        self.loadSourceShell()
+      }
+      retryWork?.cancel(); retryWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+      return
+    }
     switch response.statusCode {
     case 401, 403, 404, 410, 451, 429, 500...599:
       decisionHandler(.cancel)
@@ -319,7 +341,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       case 404, 410: code = "SOURCE_NOT_FOUND"
       default: code = "SOURCE_UNAVAILABLE"
       }
-      finishFailure(code)
+      finishFailure(code, details: ["http_status": response.statusCode])
     default: decisionHandler(.allow)
     }
   }
