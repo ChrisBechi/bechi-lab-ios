@@ -277,6 +277,11 @@ void main() {
           final audioOutput = await native.getProperty('current-ao');
           expect(audioOutput, simulatorDecoderOnly ? 'null' : isNot('null'));
           await key.currentState!.player.pause();
+          await until(tester, () => !player.state.playing);
+          // Native pause and the final queued position event arrive separately.
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 180)),
+          );
           await tester.pump();
           final paused = player.state.position;
           await tester.runAsync(
@@ -360,6 +365,12 @@ void main() {
             expect(find.byKey(const Key('episode-panel')), findsNothing);
             expect(key.currentState!.controls, isFalse);
             outcome['episodes_button_swipe_back_and_video_clock'] = true;
+            // The fixture lasts six seconds. Reconnect away from its ending.
+            await key.currentState!.seek(const Duration(seconds: 1));
+            await until(
+              tester,
+              () => player.state.position.inMilliseconds < 2000,
+            );
             final resumePoint = player.state.position;
             final recovery = key.currentState!.recover(
               const ApiFailure('NETWORK', 'Synthetic connection loss'),
@@ -369,6 +380,8 @@ void main() {
               () =>
                   key.currentState!.recovery.attempts == 1 &&
                   !key.currentState!.busy &&
+                  player.state.width == 320 &&
+                  (player.state.audioParams.sampleRate ?? 0) > 0 &&
                   player.state.playing &&
                   player.state.position.inMilliseconds >=
                       resumePoint.inMilliseconds - 500,
