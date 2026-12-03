@@ -11,6 +11,8 @@ import 'bechi_api.dart';
 import 'native_source.dart';
 import 'native_engine.dart';
 import 'source_case.dart';
+import 'playback_recovery.dart';
+import 'diagnostics.dart';
 
 String? episodeAction(
   Map<String, dynamic>? data,
@@ -123,9 +125,17 @@ class NativePlayerPageState extends State<NativePlayerPage>
   Map<String, dynamic>? torrentStatus;
   late LiveFeed selectedFeed =
       widget.source.liveFeeds
-          .where((f) => f.id == widget.source.liveId)
+          .where(
+            (f) =>
+                f.id == widget.source.liveId &&
+                f.index == widget.source.liveIndex,
+          )
           .firstOrNull ??
-      (id: widget.source.liveId ?? '', index: 0, label: widget.source.example);
+      (
+        id: widget.source.liveId ?? '',
+        index: widget.source.liveIndex,
+        label: widget.source.example,
+      );
   late List<LiveFeed> liveFeeds = [...widget.source.liveFeeds];
   bool menuOpen = false;
   final _episodeBrowser = GlobalKey<PlayerEpisodeBrowserState>();
@@ -141,6 +151,76 @@ class NativePlayerPageState extends State<NativePlayerPage>
   final startup = Stopwatch();
   int? firstFrameMs;
   bool mediaLoaded = false;
+  final recovery = PlaybackRecovery();
+  final diagnostics = PlaybackDiagnostics();
+  bool userPaused = false, reporting = false;
+  String errorCode = 'PLAYBACK';
+  DateTime lastAdvance = DateTime.now();
+  Duration checkpoint = Duration.zero;
+  Timer? stallTimer;
+  Future<void> togglePlayback() async {
+    userPaused = player.state.playing;
+    await player.playOrPause();
+  }
+
+  Future<bool> recover(Object failure) async {
+    final delay = recovery.next(failure);
+    if (delay == null || closing || !mounted) return false;
+    recovery.running = true;
+    final generation = revision, position = checkpoint;
+    setState(() {
+      busy = true;
+      error = null;
+      status = 'Reconectando à mesma fonte… (${recovery.attempts}/3)';
+    });
+    diagnostics.record('reconnecting');
+    try {
+      await session.scope.delay(delay);
+      if (!mounted || closing || revision != generation) return true;
+      recovery.running = false;
+      await open(
+        streamId: session.activeStreamId,
+        refresh: true,
+        resumeAt: position,
+        automatic: true,
+      );
+    } on ApiFailure {
+      /* Leaving the player cancels this retry. */
+    } finally {
+      recovery.running = false;
+    }
+    return true;
+  }
+
+  Future<void> reportProblem() async {
+    if (reporting) return;
+    setState(() => reporting = true);
+    try {
+      final message = await diagnostics.send(
+        widget.api,
+        title: playback?.name ?? widget.source.example,
+        source: widget.source.name,
+        message: error ?? status,
+        code: errorCode,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível enviar o relatório agora.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => reporting = false);
+    }
+  }
+
   bool matchesLanguage(dynamic preference, String? language, String? title) {
     final tag = (language ?? '').toLowerCase().split('-').first;
     final label = (title ?? '').toLowerCase();
@@ -174,12 +254,23 @@ class NativePlayerPageState extends State<NativePlayerPage>
     subscriptions.add(
       player.stream.position.listen((v) {
         if (closing) return;
+        if (v > checkpoint) lastAdvance = DateTime.now();
+        if (mediaLoaded) checkpoint = v;
         session.position = v;
         if (mediaLoaded &&
             firstFrameMs == null &&
             v.inMilliseconds > 0 &&
             (player.state.width ?? 0) > 0) {
           firstFrameMs = startup.elapsedMilliseconds;
+          diagnostics.record('playing');
+          if (widget.source.isLive) {
+            widget.api.live.note(
+              selectedFeed.id,
+              selectedFeed.index,
+              'playing',
+            );
+            widget.onTuned?.call(selectedFeed);
+          }
         }
         if (mounted) setState(() {});
       }),
@@ -206,11 +297,48 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.error.listen((message) {
-        if (mounted) {
-          setState(
-            () =>
-                error = message.replaceAll(RegExp(r'https?://\S+'), '[mídia]'),
-          );
+        if (mounted && !closing) {
+          errorCode = 'PLAYBACK';
+          diagnostics.record('failure', code: errorCode);
+          if (widget.source.isLive) {
+            widget.api.live.note(
+              selectedFeed.id,
+              selectedFeed.index,
+              'failed',
+              code: errorCode,
+            );
+          }
+          final network = RegExp(
+            r'connection|timed? out|network|failed to read|http.*50[234]',
+            caseSensitive: false,
+          ).hasMatch(message);
+          if (network && mediaLoaded) {
+            unawaited(
+              recover(
+                const ApiFailure('NETWORK', 'A conexão foi interrompida.'),
+              ).then((retried) {
+                if (!retried && mounted) {
+                  setState(
+                    () => error =
+                        'A transmissão perdeu a conexão. Tente novamente.',
+                  );
+                }
+              }),
+            );
+          } else {
+            setState(() {
+              busy = false;
+              error = safeDiagnosticText(message);
+            });
+            if (widget.source.isLive) {
+              widget.api.live.note(
+                selectedFeed.id,
+                selectedFeed.index,
+                'failed',
+                code: 'PLAYBACK',
+              );
+            }
+          }
         }
       }),
     );
@@ -245,10 +373,49 @@ class NativePlayerPageState extends State<NativePlayerPage>
       const Duration(seconds: 10),
       (_) => unawaited(session.saveProgress()),
     );
+    stallTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!busy &&
+          !closing &&
+          mediaLoaded &&
+          !userPaused &&
+          player.state.buffering &&
+          DateTime.now().difference(lastAdvance) >
+              const Duration(seconds: 25)) {
+        lastAdvance = DateTime.now();
+        unawaited(
+          recover(
+            const ApiFailure(
+              'LIVE_CONNECTION',
+              'A reprodução perdeu a conexão.',
+            ),
+          ).then((retried) {
+            if (!retried && mounted) {
+              setState(
+                () => error = 'A conexão não foi recuperada. Tente novamente.',
+              );
+            }
+          }),
+        );
+      }
+    });
     unawaited(open());
   }
 
-  Future<void> open({String? streamId, bool refresh = false}) async {
+  Future<void> open({
+    String? streamId,
+    bool refresh = false,
+    Duration? resumeAt,
+    bool automatic = false,
+  }) async {
+    if (!automatic) {
+      recovery.reset();
+      userPaused = false;
+      checkpoint = Duration.zero;
+    }
+    diagnostics.record('preparing');
+    if (widget.source.isLive) {
+      widget.api.live.note(selectedFeed.id, selectedFeed.index, 'connecting');
+    }
     final current = ++revision;
     startup.reset();
     startup.start();
@@ -294,6 +461,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
         }
         status = 'Iniciando o player do aparelho…';
       });
+      diagnostics.record('source_ready');
       await configureNativeEngine(player);
       if (!mounted || closing || current != revision) return;
       setState(() => status = 'Abrindo o vídeo no player…');
@@ -301,19 +469,23 @@ class NativePlayerPageState extends State<NativePlayerPage>
         Media(
           data.url,
           httpHeaders: data.headers,
-          start: data.isLive || widget.api.preferences['resume'] == false
+          start: data.isLive
               ? null
-              : data.position,
+              : resumeAt ??
+                    (widget.api.preferences['resume'] == false
+                        ? null
+                        : data.position),
         ),
-        play: true,
+        play: !userPaused,
       );
       await selectNativeSubtitle(player, SubtitleTrack.no());
       if (!mounted || closing || current != revision) return;
       setState(() {
         mediaLoaded = true;
+        lastAdvance = DateTime.now();
         busy = false;
       });
-      if (data.isLive) widget.onTuned?.call(selectedFeed);
+
       if (!data.isLive && mounted) {
         final artwork = LoginArtworkScope.maybeOf(context);
         if (artwork != null) {
@@ -323,6 +495,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
       scheduleHide();
     } catch (e) {
       if (mounted && !closing && current == revision) {
+        errorCode = e is ApiFailure ? e.code : 'PLAYBACK';
+        diagnostics.record('failure', code: errorCode);
+        if (e is ApiFailure && await recover(e)) return;
         setState(() {
           busy = false;
           error = e is ApiFailure
@@ -415,6 +590,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     revision++;
     hideTimer?.cancel();
     progressTimer?.cancel();
+    stallTimer?.cancel();
     for (final subscription in subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -1018,9 +1194,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                         onSource: liveFeeds.length > 1
                                             ? chooseLiveFeed
                                             : null,
-                                        onPlay: ready
-                                            ? player.playOrPause
-                                            : null,
+                                        onPlay: ready ? togglePlayback : null,
                                         onRefresh: busy
                                             ? null
                                             : () => tuneLive(selectedFeed),
@@ -1107,6 +1281,16 @@ class NativePlayerPageState extends State<NativePlayerPage>
                             ),
                             child: const Text('Tentar novamente'),
                           ),
+                          TextButton.icon(
+                            onPressed: reporting ? null : reportProblem,
+                            icon: const Icon(
+                              Icons.bug_report_outlined,
+                              size: 18,
+                            ),
+                            label: Text(
+                              reporting ? 'Enviando…' : 'Relatar problema',
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1128,7 +1312,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                   : Duration(milliseconds: dragging!.toInt()),
                               duration: state.duration,
                               onPlay: () async {
-                                await player.playOrPause();
+                                await togglePlayback();
                                 scheduleHide();
                               },
                               onSeekStart: (v) {

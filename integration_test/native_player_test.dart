@@ -360,6 +360,23 @@ void main() {
             expect(find.byKey(const Key('episode-panel')), findsNothing);
             expect(key.currentState!.controls, isFalse);
             outcome['episodes_button_swipe_back_and_video_clock'] = true;
+            final resumePoint = player.state.position;
+            final recovery = key.currentState!.recover(
+              const ApiFailure('NETWORK', 'Synthetic connection loss'),
+            );
+            await until(
+              tester,
+              () =>
+                  key.currentState!.recovery.attempts == 1 &&
+                  !key.currentState!.busy &&
+                  player.state.playing &&
+                  player.state.position.inMilliseconds >=
+                      resumePoint.inMilliseconds - 500,
+            );
+            expect(await recovery, true);
+            expect(key.currentState!.widget.source.id, source.id);
+            expect(key.currentState!.recovery.attempts, 1);
+            outcome['reconnection_preserves_source_and_position'] = true;
           }
           if (!key.currentState!.controls) {
             await tester.tap(find.byKey(const Key('native-video')));

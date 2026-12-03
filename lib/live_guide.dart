@@ -18,7 +18,17 @@ class _LiveGuideState extends State<LiveGuide> {
   bool searching = false;
   String query = '';
   @override
-  Widget build(BuildContext context) {
+  void initState() {
+    super.initState();
+    unawaited(widget.api.live.load());
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.api.live,
+    builder: (ctx, _) => buildGuide(ctx),
+  );
+  Widget buildGuide(BuildContext context) {
     final data = widget.data;
     final channels = jsonRows(data['channels']),
         events = jsonRows(data['events']);
@@ -104,7 +114,8 @@ class _LiveGuideState extends State<LiveGuide> {
         continue;
       }
       final rail = classifyChannel(group, categories);
-      rails.putIfAbsent(rail, () => []).add((
+      final saved = widget.api.live.entries[channelKey(channel)];
+      final card = (
         label: name,
         provider: channel['provider']?.toString(),
         art:
@@ -116,9 +127,18 @@ class _LiveGuideState extends State<LiveGuide> {
             name: name,
             sources: group,
             guides: guides,
+            initialSourceId: saved?['source_id'] as String?,
+            initialSourceIndex: (saved?['source_index'] as num?)?.toInt() ?? 0,
           ),
         ),
-      ));
+      );
+      rails.putIfAbsent(rail, () => []).add(card);
+      if (saved?['favorite'] == true) {
+        rails.putIfAbsent('Meus canais', () => []).add(card);
+      }
+      if (saved?['last_watched_at'] != null) {
+        rails.putIfAbsent('Assistidos recentemente', () => []).add(card);
+      }
     }
     String orderKey(String name) => normalizeLive(
       name,
@@ -128,9 +148,22 @@ class _LiveGuideState extends State<LiveGuide> {
         (a, b) => orderKey(a.label).compareTo(orderKey(b.label)),
       );
     }
+    final watchedAt = {
+      for (final entry in widget.api.live.entries.values)
+        entry['channel_name']:
+            DateTime.tryParse('${entry['last_watched_at'] ?? ''}') ??
+            DateTime(1970),
+    };
+    rails['Assistidos recentemente']?.sort(
+      (a, b) => (watchedAt[b.label] ?? DateTime(1970)).compareTo(
+        watchedAt[a.label] ?? DateTime(1970),
+      ),
+    );
     final layout = MobileLayout(context);
     final sections = [
       for (final key in {
+        'Meus canais',
+        'Assistidos recentemente',
         'Eventos ao vivo',
         'Próximos eventos',
         ...liveSections,
@@ -281,9 +314,13 @@ class ChannelGuide extends StatefulWidget {
     required this.name,
     required this.sources,
     required this.guides,
+    this.initialSourceId,
+    this.initialSourceIndex = 0,
     this.previewPlayerFactory,
     this.fullscreenPlayerFactory,
   });
+  final String? initialSourceId;
+  final int initialSourceIndex;
   final BechiApi api;
   final String name;
   final List<Item> sources;
@@ -295,7 +332,15 @@ class ChannelGuide extends StatefulWidget {
 }
 
 class _ChannelGuideState extends State<ChannelGuide> {
-  int selected = 0;
+  late int selected = widget.sources
+      .indexWhere((v) => v['id'] == widget.initialSourceId)
+      .clamp(0, widget.sources.length - 1);
+  late int sourceIndex = widget.initialSourceIndex;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.api.live,
+    builder: (ctx, _) => buildGuide(ctx),
+  );
   bool inPlayer = false;
   SourceCase get source {
     final item = widget.sources[selected];
@@ -305,6 +350,7 @@ class _ChannelGuideState extends State<ChannelGuide> {
       item['name'] ?? widget.name,
       'live',
       liveId: item['id'],
+      liveIndex: sourceIndex,
       programs:
           widget.sources
               .where((v) => channelKey(v) == channelKey(item))
@@ -342,15 +388,27 @@ class _ChannelGuideState extends State<ChannelGuide> {
         player: widget.fullscreenPlayerFactory?.call(),
         onTuned: (f) {
           final next = widget.sources.indexWhere((v) => v['id'] == f.id);
-          if (mounted && next >= 0) setState(() => selected = next);
+          if (mounted && next >= 0) {
+            setState(() {
+              selected = next;
+              sourceIndex = f.index;
+            });
+            unawaited(
+              widget.api.live.save(
+                channelKey(widget.sources[next]),
+                widget.name,
+                feed: f,
+                watched: true,
+              ),
+            );
+          }
         },
       ),
     );
     if (mounted) setState(() => inPlayer = false);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget buildGuide(BuildContext context) {
     final now = DateTime.now();
     final feed = channelKey(widget.sources[selected]);
     final feeds = <String, int>{};
@@ -376,6 +434,43 @@ class _ChannelGuideState extends State<ChannelGuide> {
     return AdaptivePage(
       title: const Text('Ao vivo'),
       body: LiveChannelOverview(
+        actions: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Fontes preservadas para você tentar novamente',
+                style: TextStyle(fontSize: 11, color: Colors.white60),
+              ),
+            ),
+            IconButton(
+              tooltip: widget.api.live.entries[feed]?['favorite'] == true
+                  ? 'Remover dos favoritos'
+                  : 'Favoritar canal',
+              onPressed: () async {
+                try {
+                  await widget.api.live.save(
+                    feed,
+                    widget.name,
+                    favorite:
+                        widget.api.live.entries[feed]?['favorite'] != true,
+                  );
+                } on ApiFailure catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(e.message)));
+                  }
+                }
+              },
+              icon: Icon(
+                widget.api.live.entries[feed]?['favorite'] == true
+                    ? Icons.favorite
+                    : Icons.favorite_border,
+                color: Colors.lightBlue,
+              ),
+            ),
+          ],
+        ),
         name: jsonMap(item['source_group'])['name']?.toString() ?? widget.name,
         description: item['description'] is String
             ? item['description'] as String
@@ -424,7 +519,12 @@ class _ChannelGuideState extends State<ChannelGuide> {
                       ),
                   ],
                   onChanged: (key) {
-                    if (key != null) setState(() => selected = feeds[key]!);
+                    if (key != null) {
+                      setState(() {
+                        selected = feeds[key]!;
+                        sourceIndex = 0;
+                      });
+                    }
                   },
                 ),
               )
@@ -447,14 +547,24 @@ class _ChannelGuideState extends State<ChannelGuide> {
                 DropdownMenuItem(
                   value: i,
                   child: Text(
-                    channelSourceLabel(widget.sources[i]),
+                    '${channelSourceLabel(widget.sources[i])}${switch (widget.api.live.status["${widget.sources[i]['id']}:0"]?.state) {
+                      "playing" => " · Reproduziu",
+                      "failed" => " · Última tentativa falhou",
+                      "connecting" => " · Conectando",
+                      _ => "",
+                    }}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
             onChanged: (i) {
-              if (i != null) setState(() => selected = i);
+              if (i != null) {
+                setState(() {
+                  selected = i;
+                  sourceIndex = 0;
+                });
+              }
             },
           ),
         ),

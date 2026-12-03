@@ -6,6 +6,8 @@ import 'package:bechi_player_prototype/server_settings.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/main.dart';
 import 'native_source_test.dart' show MemorySessionStore;
+import 'accounts_test.dart' show MemoryAccounts;
+import 'package:bechi_player_prototype/accounts_page.dart';
 import 'player_layout_test.dart' show app, save, loadUiFonts;
 
 class MemoryConnections implements ConnectionStore {
@@ -149,11 +151,14 @@ void main() {
       await tester.pumpWidget(
         BechiNativeApp(
           api: old,
+          accountStore: MemoryAccounts(),
           connectionStore: settings,
           apiFactory: LoginApi.new,
           connectionCheck: (_) async {},
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('add-account')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('login-email')),
@@ -180,6 +185,9 @@ void main() {
       expect(closed, true);
       expect(find.byType(ServerSettingsPage), findsNothing);
       expect(find.text('Servidor: Local'), findsOneWidget);
+      expect(find.byType(AccountsPage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('add-account')));
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<TextField>(find.byKey(const Key('login-email')))
@@ -207,13 +215,14 @@ void main() {
     await tester.pumpWidget(
       BechiNativeApp(
         connectionStore: settings,
+        accountStore: MemoryAccounts(),
         apiFactory: (c) => LoginApi(c, offline: c.isLocal),
         connectionCheck: (_) async {},
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Não foi possível conectar'), findsOneWidget);
-    await tester.tap(find.text('Escolher servidor'));
+    expect(find.byType(AccountsPage), findsOneWidget);
+    await tester.tap(find.text('Servidor: Local'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Online'));
     await tester.pumpAndSettle();
@@ -223,7 +232,7 @@ void main() {
     await tester.tap(find.byKey(const Key('apply-server-connection')));
     await tester.pumpAndSettle();
     expect(settings.value.mode, ServerMode.online);
-    expect(find.byType(NativeLogin), findsOneWidget);
+    expect(find.byType(AccountsPage), findsOneWidget);
     expect(find.text('Servidor: Online'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

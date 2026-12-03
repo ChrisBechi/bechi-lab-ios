@@ -83,7 +83,7 @@ void main() {
     expect(ServerConnection().origin, bechiOrigin);
     expect(
       ServerConnection.normalizeLocalOrigin('192.168.0.5'),
-      defaultLocalOrigin,
+      'http://192.168.0.5:3000',
     );
     for (final address in [
       'http://10.1.2.3:3000/',

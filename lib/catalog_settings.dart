@@ -16,7 +16,7 @@ class _CatalogSettingsState extends State<CatalogSettings> {
     setState(() => saving = true);
     try {
       final updated = jsonMap(
-        await widget.api.request(
+        await widget.api.personal.write(
           'me/preferences',
           method: 'PUT',
           body: {...settings, key: value},
@@ -70,9 +70,7 @@ class _CatalogSettingsState extends State<CatalogSettings> {
                 );
               }
               if (!snap.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator.adaptive(),
-                );
+                return const ScreenLoading(LoadingScreen.account);
               }
               final p = snap.data!;
               Widget choice(
@@ -94,6 +92,7 @@ class _CatalogSettingsState extends State<CatalogSettings> {
               );
               return ListView(
                 children: [
+                  AccountTools(api: widget.api),
                   for (final entry in {
                     'autoplay_next': 'Próximo episódio automático',
                     'resume': 'Retomar de onde parou',

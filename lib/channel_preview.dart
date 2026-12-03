@@ -39,6 +39,7 @@ class ChannelPreviewState extends State<ChannelPreview> {
   );
   late Future<void> ready;
   StreamSubscription<String>? errors;
+  StreamSubscription<Duration>? frames;
   Object? error;
 
   @override
@@ -47,9 +48,31 @@ class ChannelPreviewState extends State<ChannelPreview> {
     // Attach the video output before opening media, as the full-screen player
     // does. Previously the controller was first created after open completed.
     controller = VideoController(player);
+    frames = player.stream.position.listen((position) {
+      if (position > Duration.zero &&
+          (player.state.width ?? 0) > 0 &&
+          widget
+                  .api
+                  .live
+                  .status['${widget.source.liveId}:${widget.source.liveIndex}']
+                  ?.state !=
+              'playing') {
+        widget.api.live.note(
+          widget.source.liveId!,
+          widget.source.liveIndex,
+          'playing',
+        );
+      }
+    });
     errors = player.stream.error.listen((message) {
       if (mounted && message.isNotEmpty) {
         setState(() => error = ApiFailure('LIVE_PLAYBACK', message));
+        widget.api.live.note(
+          widget.source.liveId!,
+          widget.source.liveIndex,
+          'failed',
+          code: 'LIVE_PLAYBACK',
+        );
       }
     });
     ready = start();
@@ -62,19 +85,33 @@ class ChannelPreviewState extends State<ChannelPreview> {
 
   Future<void> start() async {
     try {
+      widget.api.live.note(
+        widget.source.liveId!,
+        widget.source.liveIndex,
+        'connecting',
+      );
       final stream = await session.open();
       if (!mounted) return;
       await configureNativeEngine(player);
       if (!mounted) return;
       await player.open(Media(stream.url, httpHeaders: stream.headers));
     } catch (failure) {
-      if (mounted) setState(() => error = failure);
+      if (mounted) {
+        setState(() => error = failure);
+        widget.api.live.note(
+          widget.source.liveId!,
+          widget.source.liveIndex,
+          'failed',
+          code: failure is ApiFailure ? failure.code : 'LIVE_PLAYBACK',
+        );
+      }
     }
   }
 
   @override
   void dispose() {
     unawaited(errors?.cancel());
+    unawaited(frames?.cancel());
     session.scope.cancel();
     unawaited(session.close());
     unawaited(

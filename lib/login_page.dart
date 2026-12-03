@@ -13,9 +13,11 @@ class NativeLogin extends StatefulWidget {
     required this.api,
     required this.onLogin,
     this.artwork,
+    this.onBack,
   });
   final BechiApi api;
   final VoidCallback onLogin;
+  final VoidCallback? onBack;
   final LoginArtworkController? artwork;
   @override
   State<NativeLogin> createState() => _NativeLoginState();
@@ -333,6 +335,15 @@ class _NativeLoginState extends State<NativeLogin> {
                                             child: _submit(),
                                           ),
                                   ),
+                                  if (widget.onBack != null)
+                                    TextButton.icon(
+                                      onPressed: busy ? null : widget.onBack,
+                                      icon: const Icon(
+                                        Icons.arrow_back,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Voltar às contas'),
+                                    ),
                                   if (ServerScope.maybeOf(context)
                                       case final server?) ...[
                                     const SizedBox(height: 18),

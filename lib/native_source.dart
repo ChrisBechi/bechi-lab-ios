@@ -147,7 +147,7 @@ class NativeSourceSession {
             body: {
               'kind': source.isEvent ? 'event' : 'channel',
               'id': feed?.id ?? source.liveId,
-              'source_index': feed?.index ?? 0,
+              'source_index': feed?.index ?? source.liveIndex,
               'relay': true,
               if (refresh) 'refresh': true,
             },
@@ -753,7 +753,7 @@ class NativeSourceSession {
               : 'me/title-progress/$_titleId'
         : 'me/progress/$_stream';
     try {
-      await api.request(
+      await api.personal.write(
         target,
         method: 'PUT',
         body: {

@@ -7,8 +7,8 @@ import 'source_case.dart';
 
 enum ServerMode { online, local }
 
-const defaultLocalOrigin = 'http://192.168.0.5:3000';
-const defaultLocalMediaOrigin = 'http://192.168.0.5:8080';
+const defaultLocalOrigin = 'http://192.168.0.4:3000';
+const defaultLocalMediaOrigin = 'http://192.168.0.4:8080';
 
 class ServerConnection {
   ServerConnection({

@@ -59,10 +59,23 @@ jobs:
         if: inputs.source_lab
         env:
           BECHI_SOURCE_LAB: '1'
+          BECHI_ANDROID_KEYSTORE: ${{ secrets.BECHI_ANDROID_KEYSTORE }}
+          BECHI_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.BECHI_ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          test -n "$BECHI_ANDROID_KEYSTORE" && test -n "$BECHI_ANDROID_KEYSTORE_PASSWORD"
+          export BECHI_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/bechi-release.p12"
+          umask 077
+          printf '%s' "$BECHI_ANDROID_KEYSTORE" | base64 --decode > "$BECHI_ANDROID_KEYSTORE_PATH"
+          trap 'rm -f "$BECHI_ANDROID_KEYSTORE_PATH"' EXIT
           flutter build apk --release --target lib/main.dart --target-platform android-arm64 --split-per-abi
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Bechi-Native-Android-0.2.0.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$signer"
+          expected=cc1da74c9a6bf4dfbc0e5950c1d358783cbe3b0771e6cef77e960b99b7098146
+          "$signer" verify --print-certs dist/Bechi-Native-Android-0.2.0.apk | grep -F "$expected"
+          "$signer" sign --ks "$BECHI_ANDROID_KEYSTORE_PATH" --ks-key-alias bechi-release --ks-pass env:BECHI_ANDROID_KEYSTORE_PASSWORD --key-pass env:BECHI_ANDROID_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/signature-check.apk" dist/Bechi-Native-Android-0.2.0.apk
+          "$signer" verify --print-certs "$RUNNER_TEMP/signature-check.apk" | grep -F "$expected"
           cd dist
           sha256sum Bechi-Native-Android-0.2.0.apk > SHA256.txt
       - uses: actions/upload-artifact@v4

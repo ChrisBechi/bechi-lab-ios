@@ -4,16 +4,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/brand_splash.dart';
 import 'package:bechi_player_prototype/main.dart';
+import 'package:bechi_player_prototype/account_vault.dart';
+import 'package:bechi_player_prototype/accounts_page.dart';
+import 'native_source_test.dart' show MemorySessionStore;
 import 'player_layout_test.dart' show app, save, loadUiFonts;
 
-class StartupApi extends BechiApi {
-  final attempts = <Completer<bool>>[];
+class SlowAccounts implements AccountStore {
+  final attempts = <Completer<String?>>[];
   @override
-  Future<bool> restore() {
-    final pending = Completer<bool>();
+  Future<String?> read(String key) {
+    final pending = Completer<String?>();
     attempts.add(pending);
     return pending.future;
   }
+
+  @override
+  Future<void> write(String key, String value) async {}
 }
 
 void main() {
@@ -91,27 +97,30 @@ void main() {
     expect(tester.takeException(), isNull);
     await save(tester, 'splash-offline');
   });
-  testWidgets('startup leaves the splash as soon as restore completes', (
-    tester,
-  ) async {
-    final api = StartupApi();
-    await tester.pumpWidget(BechiNativeApp(api: api));
-    await tester.pump();
-    expect(find.byType(BrandSplash), findsOneWidget);
-    expect(api.attempts, hasLength(1));
-    api.attempts.single.complete(false);
-    await tester.pump();
-    await tester.pump();
-    expect(find.byType(NativeLogin), findsOneWidget);
-    expect(find.byType(BrandSplash), findsNothing);
-  });
+  testWidgets(
+    'startup shows the accounts as soon as secure storage completes',
+    (tester) async {
+      final store = SlowAccounts();
+      final api = BechiApi(store: MemorySessionStore());
+      await tester.pumpWidget(BechiNativeApp(api: api, accountStore: store));
+      await tester.pump();
+      expect(find.byType(BrandSplash), findsOneWidget);
+      expect(store.attempts, hasLength(1));
+      store.attempts.single.complete(null);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(AccountsPage), findsOneWidget);
+      expect(find.byType(BrandSplash), findsNothing);
+    },
+  );
   testWidgets(
     'startup retry repeats initialization and keeps the normal login flow',
     (tester) async {
-      final api = StartupApi();
-      await tester.pumpWidget(BechiNativeApp(api: api));
+      final store = SlowAccounts();
+      final api = BechiApi(store: MemorySessionStore());
+      await tester.pumpWidget(BechiNativeApp(api: api, accountStore: store));
       await tester.pump();
-      api.attempts.single.completeError(
+      store.attempts.single.completeError(
         const ApiFailure('NETWORK', 'Indisponível'),
       );
       await tester.pump();
@@ -119,12 +128,12 @@ void main() {
       expect(find.text('Não foi possível conectar'), findsOneWidget);
       await tester.tap(find.text('Tentar novamente'));
       await tester.pump();
-      expect(api.attempts, hasLength(2));
+      expect(store.attempts, hasLength(2));
       expect(find.text('Carregando…'), findsOneWidget);
-      api.attempts.last.complete(false);
+      store.attempts.last.complete(null);
       await tester.pump();
       await tester.pump();
-      expect(find.byType(NativeLogin), findsOneWidget);
+      expect(find.byType(AccountsPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

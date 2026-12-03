@@ -12,6 +12,7 @@ class SourceCase {
     this.season = 1,
     this.episode = 1,
     this.liveId,
+    this.liveIndex = 0,
     this.isEvent = false,
     this.liveFeeds = const [],
     this.programs = const [],
@@ -23,6 +24,7 @@ class SourceCase {
   final String? slug, liveId, asset, preferredStreamId;
   final String? sourceOptionId;
   final int season, episode;
+  final int liveIndex;
   final bool isEvent;
   final List<LiveFeed> liveFeeds;
   final List<Map<String, dynamic>> programs;

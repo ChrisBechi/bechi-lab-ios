@@ -37,6 +37,10 @@ migrate_working_dir/
 *.mobileprovision
 *.key
 /coverage/
+/.local/
+*.jks
+*.keystore
+/android/key.properties
 
 # Symbolication related
 app.*.symbols

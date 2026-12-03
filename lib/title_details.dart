@@ -130,7 +130,7 @@ class _TitleDetailsState extends State<TitleDetails> {
     final selection = reaction == value ? 0 : value;
     setState(() => ratingBusy = true);
     try {
-      await widget.api.request(
+      await widget.api.personal.write(
         'me/reactions/${title['id']}',
         method: 'PUT',
         body: {'reaction': selection},
@@ -234,7 +234,7 @@ class _TitleDetailsState extends State<TitleDetails> {
     }
     setState(() => saving = true);
     try {
-      await widget.api.request(
+      await widget.api.personal.write(
         'me/watchlist/${title['id']}',
         method: favorite! ? 'DELETE' : 'POST',
       );
@@ -356,7 +356,7 @@ class _TitleDetailsState extends State<TitleDetails> {
       future: ready,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator.adaptive());
+          return const ScreenLoading(LoadingScreen.details);
         }
         if (snap.hasError) {
           return Center(

@@ -9,6 +9,9 @@ import 'channel_preview.dart';
 import 'live_presentation.dart';
 import 'ios_catalog_tabs.dart';
 import 'web_mobile_style.dart';
+import 'screen_loading.dart';
+import 'app_info.dart';
+import 'accounts_page.dart';
 import 'expandable_synopsis.dart';
 import 'player_view.dart';
 import 'source_case.dart';
@@ -22,6 +25,7 @@ part 'catalog_highlights.dart';
 part 'catalog_filters.dart';
 part 'catalog_settings.dart';
 part 'catalog_detail_panel.dart';
+part 'account_tools.dart';
 
 typedef Item = Map<String, dynamic>;
 bool apple(BuildContext context) =>
@@ -193,6 +197,27 @@ class _CatalogHomeState extends State<CatalogHome> {
   void initState() {
     super.initState();
     widget.api.readPreferences().ignore();
+    widget.api.personal.addListener(accountChanged);
+    unawaited(widget.api.personal.initialize());
+  }
+
+  String? currentProfile;
+  void accountChanged() {
+    final profile = widget.api.personal.profileId;
+    if (profile != currentProfile && mounted) {
+      if (currentProfile != null) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+      currentProfile = profile;
+      refreshPersonal();
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.api.personal.removeListener(accountChanged);
+    super.dispose();
   }
 
   bool nativeTabs = false;
@@ -396,6 +421,7 @@ class _SearchPageState extends State<SearchPage> {
   static const historyKey = 'bechi.search.recent-titles.v1';
   final recent = <String>[];
   String query = '';
+  bool onlySources = false;
   Timer? debounce;
   late final genres = widget.api.request('genres');
   @override
@@ -511,6 +537,17 @@ class _SearchPageState extends State<SearchPage> {
               ],
             ),
           ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FilterChip(
+                label: const Text('Com fonte disponível'),
+                selected: onlySources,
+                onSelected: (value) => setState(() => onlySources = value),
+              ),
+            ),
+          ),
           if (query.isEmpty)
             ConstrainedBox(
               constraints: BoxConstraints(
@@ -559,10 +596,11 @@ class _SearchPageState extends State<SearchPage> {
             ),
           Expanded(
             child: Feed(
-              key: ValueKey(query),
+              key: ValueKey('$query:$onlySources'),
               api: widget.api,
               index: 5,
               query: query,
+              onlySources: onlySources,
               onChange: widget.onChange,
               onTitleSelected: remember,
             ),
@@ -580,6 +618,7 @@ class Feed extends StatefulWidget {
     required this.index,
     required this.onChange,
     this.query = '',
+    this.onlySources = false,
     this.onTitleSelected,
     this.bottomInset = 0,
     this.active = true,
@@ -587,6 +626,7 @@ class Feed extends StatefulWidget {
   final BechiApi api;
   final int index;
   final String query;
+  final bool onlySources;
   final ValueChanged<Item>? onTitleSelected;
   final double bottomInset;
   final bool active;
@@ -612,8 +652,8 @@ class _FeedState extends State<Feed> {
     'live/catalog?source_options=1',
     'me/library',
     widget.query.isEmpty
-        ? 'search?compact=1&limit=42'
-        : 'search?q=${Uri.encodeQueryComponent(widget.query)}&compact=1&limit=42',
+        ? 'search?compact=1&limit=42${widget.onlySources ? '&available=1' : ''}'
+        : 'search?q=${Uri.encodeQueryComponent(widget.query)}&compact=1&limit=42${widget.onlySources ? '&available=1' : ''}',
   ][widget.index];
   @override
   void initState() {
@@ -838,7 +878,13 @@ class _FeedState extends State<Feed> {
     future: result,
     builder: (context, snap) {
       if (snap.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator.adaptive());
+        return ScreenLoading(switch (widget.index) {
+          0 => LoadingScreen.home,
+          3 => LoadingScreen.live,
+          4 => LoadingScreen.library,
+          1 || 2 => LoadingScreen.catalog,
+          _ => LoadingScreen.search,
+        });
       }
       if (snap.hasError) {
         return Center(child: actionButton(context, 'Tentar novamente', reload));

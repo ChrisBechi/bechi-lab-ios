@@ -297,13 +297,14 @@ class LiveChannelOverview extends StatelessWidget {
     required this.onWatch,
     required this.sourceCount,
     this.channelSelector,
+    this.actions,
     this.logo,
     this.description = '',
     this.now,
   });
   final String name, description;
   final Widget preview, sources;
-  final Widget? channelSelector, logo;
+  final Widget? channelSelector, logo, actions;
   final int sourceCount;
   final List<Map<String, dynamic>> programs;
   final VoidCallback onWatch;
@@ -337,6 +338,7 @@ class LiveChannelOverview extends StatelessWidget {
           children: [
             preview,
             const SizedBox(height: 18),
+            if (actions != null) ...[actions!, const SizedBox(height: 8)],
             Row(
               children: [
                 Container(

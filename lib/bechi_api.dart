@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'source_case.dart';
 import 'server_connection.dart';
+import 'personal_state.dart';
+import 'live_library.dart';
 
 class ApiFailure implements Exception {
   const ApiFailure(this.code, this.message, {this.status = 0});
@@ -85,6 +87,10 @@ typedef ApiTransport =
     );
 
 class BechiApi {
+  String? signedInEmail;
+  String? profileId;
+  late final personal = PersonalState(this);
+  late final live = LiveLibrary(this);
   Map<String, dynamic> preferences = {};
   Future<Map<String, dynamic>> readPreferences() async =>
       preferences = jsonMap(await request('me/preferences'));
@@ -159,9 +165,12 @@ class BechiApi {
       );
     }
     await store.write(_cookie);
+    signedInEmail = email.trim().toLowerCase();
   }
 
   Future<void> logout() async {
+    personal.reset();
+    profileId = null;
     _cookie = null;
     await store.write(null);
   }
@@ -174,6 +183,8 @@ class BechiApi {
     Duration timeout = const Duration(seconds: 60),
   }) async {
     scope?.check();
+    final requestProfile = profileId;
+    final requestCookie = _cookie;
     if (path.startsWith('/') || path.contains('://') || path.contains('..')) {
       throw const ApiFailure('PATH', 'Requisição inválida.');
     }
@@ -189,7 +200,12 @@ class BechiApi {
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set('Origin', origin);
-      if (_cookie != null) request.cookies.add(Cookie('cine_device', _cookie!));
+      if (requestProfile != null) {
+        request.headers.set('X-Bechi-Profile', requestProfile);
+      }
+      if (requestCookie != null) {
+        request.cookies.add(Cookie('cine_device', requestCookie));
+      }
       if (body != null) {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(body));
@@ -327,5 +343,9 @@ class BechiApi {
     );
   }
 
-  void dispose() => _http.close(force: true);
+  void dispose() {
+    live.dispose();
+    personal.dispose();
+    _http.close(force: true);
+  }
 }

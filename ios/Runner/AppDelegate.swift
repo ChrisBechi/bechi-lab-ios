@@ -5,6 +5,7 @@ import AVFAudio
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var audioChannel: FlutterMethodChannel?
+  private var applicationChannel: FlutterMethodChannel?
   private var audioLeases = Set<String>()
   #if targetEnvironment(simulator)
   private var testChannel: FlutterMethodChannel?
@@ -18,6 +19,23 @@ import AVFAudio
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BechiApplicationInfo") {
+      let channel = FlutterMethodChannel(name: "app.bechiflix.native/application", binaryMessenger: registrar.messenger())
+      applicationChannel = channel
+      channel.setMethodCallHandler { call, result in
+        if call.method == "info" {
+          result(["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0",
+                  "build": Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0])
+        } else if call.method == "open", let raw = call.arguments as? String, let url = URL(string: raw),
+                  url.scheme == "https", url.host == "github.com", url.user == nil, url.password == nil,
+                  url.query == nil, url.fragment == nil, url.path.hasPrefix("/ChrisBechi/bechi-lab-ios/releases/") {
+          UIApplication.shared.open(url, options: [:]) { ok in
+            if ok { result(nil) } else { result(FlutterError(code: "OPEN", message: "Não foi possível abrir a atualização", details: nil)) }
+          }
+        } else { result(FlutterMethodNotImplemented) }
+      }
+    }
+
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BechiCatalogTabs") {
       CatalogTabs.register(with: registrar)
     }

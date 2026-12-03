@@ -21,6 +21,8 @@ class CatalogApi extends BechiApi {
     CancelScope? scope,
   }) async {
     requests.add(path);
+    if (path == 'me/session') return {'account': false, 'profiles': []};
+    if (path == 'me/live-library') return [];
     if (path == 'genres') {
       return [
         {'slug': 'drama', 'name': 'Drama'},

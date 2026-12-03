@@ -30,11 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    val releaseKey = System.getenv("BECHI_ANDROID_KEYSTORE_PATH")
+    if (!releaseKey.isNullOrBlank()) {
+        signingConfigs.create("persistentRelease") {
+            storeFile = file(releaseKey)
+            storePassword = System.getenv("BECHI_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = "bechi-release"
+            keyPassword = System.getenv("BECHI_ANDROID_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            val productionApp = System.getenv("BECHI_SOURCE_LAB") == "1"
+            if (productionApp && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+                require(!releaseKey.isNullOrBlank() && !System.getenv("BECHI_ANDROID_KEYSTORE_PASSWORD").isNullOrBlank()) {
+                    "The Bechi Flix release requires its persistent signing key."
+                }
+            }
+            signingConfig = if (productionApp && !releaseKey.isNullOrBlank()) signingConfigs.getByName("persistentRelease") else signingConfigs.getByName("debug")
         }
     }
 }
