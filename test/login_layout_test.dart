@@ -18,10 +18,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(AppBar), findsNothing);
-    final logo = tester.widget<Image>(find.byType(Image));
+    final logo = tester.widget<Image>(find.byKey(const Key('login-logo')));
     expect(logo.fit, BoxFit.contain);
     expect(
-      find.ancestor(of: find.byType(Image), matching: find.byType(OverflowBox)),
+      find.ancestor(
+        of: find.byKey(const Key('login-logo')),
+        matching: find.byType(OverflowBox),
+      ),
       findsNothing,
     );
     await tester.ensureVisible(find.text('Entrar'));

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'player_controls.dart';
 import 'player_episodes.dart';
+import 'login_artwork.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -313,6 +314,12 @@ class NativePlayerPageState extends State<NativePlayerPage>
         busy = false;
       });
       if (data.isLive) widget.onTuned?.call(selectedFeed);
+      if (!data.isLive && mounted) {
+        final artwork = LoginArtworkScope.maybeOf(context);
+        if (artwork != null) {
+          unawaited(artwork.remember(widget.api.origin, session.title));
+        }
+      }
       scheduleHide();
     } catch (e) {
       if (mounted && !closing && current == revision) {

@@ -1,17 +1,11 @@
-Build 35 · Episódios por gesto no player.
+Build 36 · Novo login com mosaico do catálogo.
 
-Nas séries, arrastar para cima com os controles ocultos revela uma lista horizontal de episódios sobre o vídeo. As imagens sobem acompanhando o dedo; o vídeo escurece progressivamente, e o cabeçalho, as temporadas e as descrições aparecem ao completar a abertura. O botão de episódios dos controles abre exatamente o mesmo painel.
+Formulário centralizado na horizontal e na vertical, sem header nem caixa externa pesada. O fundo ocupa a página inteira com capas inclinadas do Bechi Flix e um filtro azul que mantém o formulário legível. A logo preserva o brilho e a transparência.
 
-As temporadas ficam na faixa superior, com rolagem lateral independente dos cards. Cada episódio tem imagem, título, descrição, duração e indicação do capítulo em reprodução. A lista abre na temporada e no episódio atuais. Arrastar para baixo, tocar no fundo, usar o botão de fechar ou Voltar fecha o painel. O vídeo continua montado e reproduzindo durante a navegação.
+O app inclui 16 capas do catálogo em WebP, com aproximadamente 230 KB no total, para mostrar o mosaico sem depender da rede. Depois de entrar e assistir, a próxima tela de login prioriza capas dos títulos vistos e semelhantes. Somente nome, identificador e arte pública são guardados no armazenamento do aparelho, separados por servidor; senha, conta e progresso não fazem parte desse cache.
 
-Telas muito pequenas recebem título, seletor de temporada, cards e espaçamentos menores. Esse ajuste é limitado ao painel do player nessas telas; celulares maiores e tablets mantêm as proporções anteriores.
+Preserva escolha Online/Local, olho na senha, preenchimento automático, envio pelo teclado, indicação de carregamento e mensagens de erro. O formulário continua acessível com teclado aberto e texto ampliado em celular e tablet. O botão usa a aparência Cupertino no iOS e Material no Android.
 
-A seleção mantém a fonte escolhida, inclusive entre episódios das alternativas MixDrop, Byse e DoodStream. Tocar no episódio atual apenas fecha a lista. Filmes e canais ao vivo preservam os controles existentes.
-
-Validação local: 111 testes Flutter passaram, incluindo gestos parciais, fechamento, rolagem lateral, seleção de temporada e capítulo, preservação da fonte e layouts de celular e tablet com texto ampliado. A build também exercita o painel por botão e gesto no simulador de iPhone, com o vídeo em reprodução.
-
-Conferência no iPhone: o usuário confirmou a abertura pelo botão e pelo gesto, com o vídeo continuando a reproduzir durante a navegação. O teste integrado de fechamento foi ajustado para aguardar o fim real da animação.
-
-Inclui as correções da build 34. A confirmação humana da Byse continua sendo feita pelo usuário na página oficial; a reprodução após essa confirmação ainda precisa de conferência no iPhone físico.
+Validação: 119 testes Flutter passaram, incluindo layouts de 320, 390 e 820 pontos, centralização, teclado, autenticação, cache isolado por servidor e falha de imagens. A atualização contém o painel de episódios da build 35, já confirmado no iPhone pelo usuário e aprovado no teste integrado corrigido do simulador.
 
 IPA ARM64 sem assinatura para reassinar no SideStore. APK ARM64 de teste; uma assinatura diferente da instalação anterior exige desinstalar a cópia antiga, apagando login e dados locais no Android.
