@@ -13,8 +13,6 @@ export 'login_page.dart' show NativeLogin;
 import 'server_connection.dart';
 import 'server_settings.dart';
 import 'dart:async';
-import 'account_vault.dart';
-import 'accounts_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,13 +30,11 @@ class BechiNativeApp extends StatefulWidget {
     this.connectionStore,
     this.apiFactory,
     this.connectionCheck = checkServerConnection,
-    this.accountStore,
   });
   final BechiApi? api;
   final ConnectionStore? connectionStore;
   final BechiApi Function(ServerConnection)? apiFactory;
   final Future<void> Function(ServerConnection) connectionCheck;
-  final AccountStore? accountStore;
   @override
   State<BechiNativeApp> createState() => _BechiNativeAppState();
 }
@@ -47,12 +43,6 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
   late BechiApi api;
   final loginArtwork = LoginArtworkController();
   late Future<bool> restored;
-  late final vault = AccountVault(
-    store: widget.accountStore ?? const SecureAccountStore(),
-  );
-  List<SavedAccount> accounts = [];
-  bool entered = false, adding = false, accountBusy = false;
-  String? accountError, activeAccount;
   late final connectionStore =
       widget.connectionStore ?? NativeConnectionStore();
   GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -73,156 +63,9 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
       setState(() => api = createApi(connection));
       old.dispose();
     }
-    return loadAccounts();
-  }
-
-  Future<bool> loadAccounts() async {
-    final entries = await vault.load(
-      api.origin,
-      legacyToken: await api.store.read(),
-    );
-    if (mounted) setState(() => accounts = entries);
-    return true;
-  }
-
-  Future<void> chooseAccount(SavedAccount account) async {
-    if (accountBusy) return;
-    setState(() {
-      accountBusy = true;
-      accountError = null;
-    });
-    final previous = api;
-    await previous.closeSessions();
-    final next = createApi(previous.connection);
-    try {
-      await next.store.write(account.token);
-      if (!await next.restore()) {
-        throw const ApiFailure(
-          'CREDENTIALS',
-          'Entre novamente para renovar esta conta.',
-          status: 401,
-        );
-      }
-      if (!mounted) {
-        next.dispose();
-        return;
-      }
-      setState(() {
-        api = next;
-        entered = true;
-        adding = false;
-        activeAccount = account.id;
-        navigatorKey = GlobalKey<NavigatorState>();
-      });
-      previous.dispose();
-      unawaited(loginArtwork.refresh(api));
-    } catch (e) {
-      next.dispose();
-      if (mounted) {
-        setState(
-          () => accountError = e is ApiFailure
-              ? e.message
-              : 'Não foi possível abrir esta conta. Tente novamente.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => accountBusy = false);
-    }
-  }
-
-  Future<void> showAccounts({bool add = false}) async {
-    final previous = api;
-    await previous.closeSessions();
-    if (!mounted) return;
-    final next = createApi(previous.connection);
-    setState(() {
-      api = next;
-      entered = false;
-      adding = add;
-      accountError = null;
-      navigatorKey = GlobalKey<NavigatorState>();
-      restored = loadAccounts();
-    });
-    previous.dispose();
-  }
-
-  Future<void> rememberAccount() async {
-    setState(() => accountBusy = true);
-    try {
-      final token = await api.store.read(), email = api.signedInEmail;
-      if (token == null || email == null) {
-        throw const ApiFailure(
-          'SESSION',
-          'Entre novamente para salvar sua conta.',
-        );
-      }
-      try {
-        await api.personal.refresh();
-      } on ApiFailure {
-        /* Keep a valid login if profile metadata is temporarily unavailable. */
-      }
-      final principal =
-          api.personal.profiles
-                  .where((p) => p['is_default'] == true)
-                  .firstOrNull?['id']
-              as String?;
-      await vault.save(
-        api.origin,
-        SavedAccount(
-          id: email,
-          label: email,
-          email: email,
-          token: token,
-          accountKey: principal,
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        entered = true;
-        adding = false;
-        activeAccount = email;
-      });
-      unawaited(loginArtwork.refresh(api));
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          adding = false;
-          accountError = e is ApiFailure
-              ? e.message
-              : 'Não foi possível salvar esta conta no aparelho.';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => accountBusy = false);
-    }
-  }
-
-  Future<void> removeAccount(SavedAccount account) async {
-    final context = navigatorKey.currentContext;
-    if (context == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remover deste aparelho?'),
-        content: Text(
-          'Você precisará entrar novamente para usar ${account.label} neste aparelho.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remover'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await vault.remove(api.origin, account.id);
-    if (await api.store.read() == account.token) await api.store.write(null);
-    await loadAccounts();
+    final authenticated = await api.restore();
+    if (authenticated) unawaited(loginArtwork.refresh(api));
+    return authenticated;
   }
 
   void openServerSettings() {
@@ -254,11 +97,8 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
     if (!mounted) return;
     setState(() {
       api = createApi(connection);
-      entered = false;
-      adding = false;
-      activeAccount = null;
       navigatorKey = GlobalKey<NavigatorState>();
-      restored = loadAccounts();
+      restored = api.restore();
     });
     previous.dispose();
   }
@@ -277,10 +117,7 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
     builder: (_, child) => ServerScope(
       connection: api.connection,
       openSettings: openServerSettings,
-      child: AccountSelectionScope(
-        open: () => unawaited(showAccounts()),
-        child: LoginArtworkScope(controller: loginArtwork, child: child!),
-      ),
+      child: LoginArtworkScope(controller: loginArtwork, child: child!),
     ),
     locale: const Locale('pt', 'BR'),
     supportedLocales: const [Locale('pt', 'BR')],
@@ -315,37 +152,25 @@ class _BechiNativeAppState extends State<BechiNativeApp> {
             failed: true,
             onSettings: openServerSettings,
             onRetry: () => setState(() {
-              restored = initialize();
+              restored = api.restore();
             }),
           );
         }
-        if (adding && accountBusy) return const BrandSplash();
-        if (!entered && !adding) {
-          return AccountsPage(
-            accounts: accounts,
-            busy: accountBusy,
-            error: accountError,
-            onSelect: (a) => unawaited(chooseAccount(a)),
-            onAdd: () => unawaited(showAccounts(add: true)),
-            onRemove: (a) => unawaited(removeAccount(a)),
-          );
-        }
-        return entered && api.authenticated
+        return api.authenticated
             ? CatalogHome(
                 api: api,
                 onLogout: () async {
                   await api.logout();
-                  if (activeAccount != null) {
-                    await vault.remove(api.origin, activeAccount!);
-                  }
-                  await showAccounts();
+                  setState(() {});
                 },
               )
             : NativeLogin(
                 api: api,
                 artwork: loginArtwork,
-                onBack: () => unawaited(showAccounts()),
-                onLogin: () => unawaited(rememberAccount()),
+                onLogin: () {
+                  unawaited(loginArtwork.refresh(api));
+                  setState(() {});
+                },
               );
       },
     ),

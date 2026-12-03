@@ -175,6 +175,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     });
     diagnostics.record('reconnecting');
     try {
+      await player.stop().timeout(const Duration(seconds: 3));
       await session.scope.delay(delay);
       if (!mounted || closing || revision != generation) return true;
       recovery.running = false;
@@ -186,6 +187,13 @@ class NativePlayerPageState extends State<NativePlayerPage>
       );
     } on ApiFailure {
       /* Leaving the player cancels this retry. */
+    } on TimeoutException {
+      if (mounted && !closing) {
+        setState(() {
+          busy = false;
+          error = 'O player demorou a reconectar. Tente novamente.';
+        });
+      }
     } finally {
       recovery.running = false;
     }
@@ -297,7 +305,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.error.listen((message) {
-        if (mounted && !closing) {
+        if (mounted && !closing && !recovery.running) {
           errorCode = 'PLAYBACK';
           diagnostics.record('failure', code: errorCode);
           if (widget.source.isLive) {

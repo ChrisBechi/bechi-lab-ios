@@ -5,7 +5,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'bechi_api.dart';
 import 'server_connection.dart';
 import 'source_case.dart' show jsonMap, jsonRows;
-import 'account_vault.dart';
 
 abstract class PersonalStore {
   Future<String?> read(String key);
@@ -218,18 +217,6 @@ class PersonalState extends ChangeNotifier {
         );
     try {
       await flush();
-      if (peer == null) {
-        final principal = profiles
-            .where((p) => p['is_default'] == true)
-            .firstOrNull?['id'];
-        if (principal != null) {
-          final entries = await const AccountVault().load(other.origin);
-          final match = entries
-              .where((a) => a.accountKey == principal)
-              .firstOrNull;
-          if (match != null) await other.store.write(match.token);
-        }
-      }
       if (!await other.restore()) {
         syncMessage =
             'Entre também no outro servidor para sincronizar Local e Online.';

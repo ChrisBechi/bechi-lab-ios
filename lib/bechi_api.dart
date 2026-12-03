@@ -87,7 +87,6 @@ typedef ApiTransport =
     );
 
 class BechiApi {
-  String? signedInEmail;
   String? profileId;
   late final personal = PersonalState(this);
   late final live = LiveLibrary(this);
@@ -165,7 +164,6 @@ class BechiApi {
       );
     }
     await store.write(_cookie);
-    signedInEmail = email.trim().toLowerCase();
   }
 
   Future<void> logout() async {

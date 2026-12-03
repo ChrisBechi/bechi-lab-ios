@@ -185,6 +185,8 @@ void main() {
             },
           ];
         }
+        void stage(String name) =>
+            debugPrint('NATIVE_TEST_STAGE ${source.id} $name');
         final outcome = <String, dynamic>{
           'source': source.id,
           'passed': false,
@@ -224,6 +226,7 @@ void main() {
               ),
             ),
           );
+          stage('opening');
           await tester.tap(find.text('Abrir teste'));
           await tester.pump(const Duration(milliseconds: 500));
           playerOwnedByPage = key.currentState != null;
@@ -249,6 +252,7 @@ void main() {
             ),
             isNotEmpty,
           );
+          stage('native-properties');
           final native = player.platform as NativePlayer;
           expect(await native.getProperty('tls-verify'), 'yes');
           expect(await native.getProperty('hls-bitrate'), 'max');
@@ -276,6 +280,7 @@ void main() {
           expect(audioOutputRate, greaterThan(0));
           final audioOutput = await native.getProperty('current-ao');
           expect(audioOutput, simulatorDecoderOnly ? 'null' : isNot('null'));
+          stage('pause');
           await key.currentState!.player.pause();
           await until(tester, () => !player.state.playing);
           // Native pause and the final queued position event arrive separately.
@@ -292,6 +297,7 @@ void main() {
             (player.state.position - paused).inMilliseconds.abs(),
             lessThan(250),
           );
+          stage('seek-forward');
           await key.currentState!.seek(const Duration(seconds: 3));
           await until(
             tester,
@@ -304,6 +310,7 @@ void main() {
           );
           await key.currentState!.player.play();
           await until(tester, () => player.state.playing);
+          stage('episode-panel');
           if (source.id == 'codec-mp4') {
             if (!key.currentState!.controls) {
               await tester.tap(find.byKey(const Key('native-video')));
@@ -395,6 +402,7 @@ void main() {
             await tester.tap(find.byKey(const Key('native-video')));
             await tester.pump();
           }
+          stage('languages');
           await tester.tap(find.byKey(const Key('player-languages')));
           await tester.pump(const Duration(milliseconds: 400));
           expect(find.text('Legendas'), findsOneWidget);
@@ -403,11 +411,13 @@ void main() {
             final audio = player.state.tracks.audio
                 .where((t) => t.language == 'por')
                 .first;
+            stage('select-audio');
             await player.setAudioTrack(audio);
             expect(player.state.track.audio.id, audio.id);
             final subtitle = player.state.tracks.subtitle
                 .where((t) => t.language == 'por')
                 .first;
+            stage('select-subtitles');
             await selectNativeSubtitle(player, subtitle);
             await until(
               tester,
@@ -436,6 +446,7 @@ void main() {
             );
             outcome['subtitle_select_seek_disable'] = true;
           }
+          stage('close-languages');
           Navigator.of(tester.element(find.text('Legendas'))).pop();
           await tester.pump(const Duration(milliseconds: 400));
           expect(tester.takeException(), isNull);
@@ -460,6 +471,7 @@ void main() {
             await tester.tap(find.byKey(const Key('native-video')));
             await tester.pump();
           }
+          stage('leave');
           await tester.tap(find.byKey(const Key('player-back')));
           await until(tester, () => key.currentState == null);
           await tester.pumpAndSettle();

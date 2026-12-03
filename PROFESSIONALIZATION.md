@@ -19,13 +19,13 @@ As credenciais de assinatura ficam fora do repositório público, em armazenamen
 ## Build 37 — implementação e validação local
 
 - Skeletons distintos: Início, catálogo, busca, Minha lista, detalhes, Ao vivo e conta. Sem atraso artificial; respeitam redução de movimento e leitor de tela.
-- Abertura com contas salvas e botão de adicionar. Sessões em Keychain/Keystore; nenhuma senha armazenada. Online e Local mantêm sessões separadas. A sessão legada é preservada como cartão.
+- Seleção de múltiplas contas e botão de adicionar exclusivos da Samsung. iPhone e Android mantêm o fluxo normal de login. Senhas nunca são armazenadas; sessões de cada servidor permanecem separadas.
 - Perfis, vínculo explícito da TV e histórico por conta dependem da API com migração 0050. A migração agrega os dados de instalações anteriores sem apagar as linhas originais.
 - Busca somente por títulos, com aproximação de digitação e filtro por fonte cadastrada; nenhuma busca por créditos.
 - Recuperação limitada da mesma fonte, fila criptografada de progresso e relatório explícito com dados sanitizados.
 - Grade preserva todas as opções; favoritos, recentes, última fonte e resultado da última tentativa. A existência de uma fonte não garante disponibilidade do provedor.
 - Atualizações pela página oficial deste repositório; assinatura Android fixa. A primeira troca da assinatura antiga exige reinstalação; as seguintes usam a mesma identidade.
 
-Validação local: análise Flutter sem avisos; 134 testes Flutter e 20 testes JavaScript passaram. Nove cenários reais da API passaram com contas temporárias removidas ao final, cobrindo isolamento, migração, código de TV, sincronização e privacidade. Backup privado antes da migração local. Compilação Web de validação aprovada.
+Validação local: análise Flutter sem avisos; 129 testes Flutter e 20 testes JavaScript passaram. Nove cenários reais da API passaram com contas temporárias removidas ao final, cobrindo isolamento, migração, código de TV, sincronização e privacidade. Backup privado antes da migração local. Compilação Web de validação aprovada.
 
 Pendente antes da entrega: executar os testes nativos no simulador/emulador, verificar o certificado de duas operações de assinatura, publicar API e pacotes verificados. Áudio audível, rede móvel real e disponibilidade das fontes precisam ser distinguidos dos testes sintéticos.

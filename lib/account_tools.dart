@@ -13,13 +13,6 @@ class AccountTools extends StatelessWidget {
           .firstOrNull;
       return Column(
         children: [
-          if (AccountSelectionScope.maybeOf(context) case final selector?)
-            ListTile(
-              leading: const Icon(Icons.switch_account_outlined),
-              title: const Text('Trocar conta'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: selector.open,
-            ),
           ListTile(
             leading: const Icon(Icons.account_circle_outlined),
             title: Text(profile?['name'] ?? 'Perfis da conta'),
