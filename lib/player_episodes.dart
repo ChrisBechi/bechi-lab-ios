@@ -27,6 +27,86 @@ class PlayerEpisodeSeason {
   final List<PlayerEpisode> episodes;
 }
 
+class EpisodeSwipePreview extends StatelessWidget {
+  const EpisodeSwipePreview({
+    super.key,
+    required this.episode,
+    required this.next,
+  });
+  final PlayerEpisode episode;
+  final bool next;
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _EpisodeArt(episode.thumbnail, key: ValueKey('swipe-art-${episode.id}')),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.transparent, Color(0xE6000000)],
+            stops: [.35, 1],
+          ),
+        ),
+      ),
+      SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      next ? Icons.skip_next : Icons.skip_previous,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      next ? 'Próximo episódio' : 'Episódio anterior',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${episode.number}. ${episode.name}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (episode.synopsis.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      episode.synopsis,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 /// Uses the same source-filtered episodes as the browser, including magnets.
 ({String? previous, String? next}) playerEpisodeNeighbors(
   List<PlayerEpisodeSeason> seasons,

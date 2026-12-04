@@ -153,6 +153,40 @@ class NativePlayerPageState extends State<NativePlayerPage>
   List<PlayerEpisodeSeason> _episodeSeasons = [];
   bool _restoreEpisodeControls = false;
   bool _episodesVisible = false;
+  bool _episodeSwipeActive = false, _restoreSwipeControls = false;
+
+  void _episodeSwipeActivity(bool active) {
+    if (!mounted || closing) return;
+    setState(() {
+      if (active) {
+        _restoreSwipeControls = controls;
+        controls = false;
+      } else {
+        controls = _restoreSwipeControls;
+      }
+      _episodeSwipeActive = active;
+    });
+    if (active) {
+      hideTimer?.cancel();
+    } else {
+      scheduleHide();
+    }
+  }
+
+  Future<void> changeEpisodeBySwipe(String id) async {
+    await changeEpisode(id);
+    final generation = revision;
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (mounted &&
+        !closing &&
+        revision == generation &&
+        error == null &&
+        firstFrameMs == null &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
   double volumeBeforeMute = 100;
   String? subtitleSelection;
   bool controls = true, busy = false, closing = false, audioChosen = false;
@@ -1041,10 +1075,20 @@ class NativePlayerPageState extends State<NativePlayerPage>
       _episodeSeasons,
       session.activeStreamId,
     );
+    final nextEpisode = _episodeSeasons
+        .expand((season) => season.episodes)
+        .where((episode) => episode.streamId == neighbors.next)
+        .firstOrNull;
+    final previousEpisode = _episodeSeasons
+        .expand((season) => season.episodes)
+        .where((episode) => episode.streamId == neighbors.previous)
+        .firstOrNull;
     final visible =
         busy ||
         error != null ||
-        (!_episodesVisible && (controls || state.buffering));
+        (!_episodeSwipeActive &&
+            !_episodesVisible &&
+            (controls || state.buffering));
     final audios = audioTracks, subs = subtitleTracks;
     final pt = audios
         .where((t) => matchesLanguage('pt-BR', t.language, t.title))
@@ -1127,7 +1171,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
         backgroundColor: Colors.black,
         body: PlayerEpisodeBrowser(
           key: _episodeBrowser,
-          enabled: ready && !live,
+          enabled: ready && !live && !_episodeSwipeActive,
           controlsVisible: controls,
           seasons: _episodeSeasons,
           activeEpisodeId: data?['episode_id'] as String?,
@@ -1153,11 +1197,22 @@ class NativePlayerPageState extends State<NativePlayerPage>
                           unawaited(seek(player.state.position + offset))
                     : null,
                 onNextEpisode: ready && !live && neighbors.next != null
-                    ? () => unawaited(changeEpisode(neighbors.next!))
+                    ? () => changeEpisodeBySwipe(neighbors.next!)
                     : null,
                 onPreviousEpisode: ready && !live && neighbors.previous != null
-                    ? () => unawaited(changeEpisode(neighbors.previous!))
+                    ? () => changeEpisodeBySwipe(neighbors.previous!)
                     : null,
+                onSwipeActivityChanged: _episodeSwipeActivity,
+                showTransitionLoadingIndicator: !busy,
+                nextEpisodePreview: nextEpisode == null
+                    ? null
+                    : EpisodeSwipePreview(episode: nextEpisode, next: true),
+                previousEpisodePreview: previousEpisode == null
+                    ? null
+                    : EpisodeSwipePreview(
+                        episode: previousEpisode,
+                        next: false,
+                      ),
                 child: player.platform is FairPlayPlayer
                     ? FairPlayVideo(
                         key: const Key('native-video'),

@@ -15,41 +15,142 @@ class PlayerTouchSurface extends StatefulWidget {
     this.playing = false,
     this.onNextEpisode,
     this.onPreviousEpisode,
+    this.nextEpisodePreview,
+    this.previousEpisodePreview,
+    this.onSwipeActivityChanged,
+    this.showTransitionLoadingIndicator = true,
   });
 
   final Widget child;
   final VoidCallback onTap;
   final VoidCallback? onTogglePlayback;
   final bool playing;
-  final VoidCallback? onNextEpisode, onPreviousEpisode;
+  final Future<void> Function()? onNextEpisode, onPreviousEpisode;
+  final Widget? nextEpisodePreview, previousEpisodePreview;
+  final ValueChanged<bool>? onSwipeActivityChanged;
+  final bool showTransitionLoadingIndicator;
   final ValueChanged<Duration>? onSeekBy;
 
   @override
   State<PlayerTouchSurface> createState() => _PlayerTouchSurfaceState();
 }
 
-class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
+class _PlayerTouchSurfaceState extends State<PlayerTouchSurface>
+    with SingleTickerProviderStateMixin {
+  late final _slide = AnimationController(
+    vsync: this,
+    lowerBound: -1,
+    upperBound: 1,
+    duration: const Duration(milliseconds: 260),
+  );
   double _tapX = 0;
   int? _feedback;
   IconData? _centerActionIcon;
   Timer? _feedbackTimer;
   double _dragDistance = 0;
+  bool _swiping = false, _settling = false, _awaitingEpisode = false;
+  bool _pointerCancelled = false;
+  double _previewOpacity = 1;
+  Widget? _incomingPreview;
 
-  void _endHorizontalDrag(double width) {
-    final distance = _dragDistance;
+  bool get _canSwipe =>
+      !_settling &&
+      (widget.onNextEpisode != null || widget.onPreviousEpisode != null);
+
+  void _startHorizontalDrag(DragStartDetails _) {
+    if (!_canSwipe) return;
+    _slide.stop();
     _dragDistance = 0;
-    // Fast short swipes must not bypass the deliberate 40% travel distance.
-    if (distance.abs() < width * .4) {
+    setState(() {
+      _swiping = true;
+      _previewOpacity = 1;
+    });
+    widget.onSwipeActivityChanged?.call(true);
+  }
+
+  void _updateHorizontalDrag(DragUpdateDetails details, double width) {
+    if (!_swiping || width <= 0) return;
+    _dragDistance += details.delta.dx;
+    final next = _dragDistance < 0;
+    final allowed = next
+        ? widget.onNextEpisode != null
+        : widget.onPreviousEpisode != null;
+    _incomingPreview = next
+        ? widget.nextEpisodePreview
+        : widget.previousEpisodePreview;
+    _slide.value = allowed ? (_dragDistance / width).clamp(-1.0, 1.0) : 0;
+  }
+
+  Future<void> _settleSlide(double target) async {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _slide.value = target;
       return;
     }
-    if (distance < 0) {
-      widget.onNextEpisode?.call();
-    } else {
-      widget.onPreviousEpisode?.call();
+    await _slide
+        .animateTo(
+          target,
+          duration: Duration(
+            milliseconds: (260 * (_slide.value - target).abs()).round().clamp(
+              100,
+              260,
+            ),
+          ),
+          curve: Curves.easeOutCubic,
+        )
+        .orCancel;
+  }
+
+  Future<void> _endHorizontalDrag(
+    double width, {
+    bool cancelled = false,
+  }) async {
+    if (!_swiping || _settling) return;
+    setState(() {
+      _swiping = false;
+      _settling = true;
+    });
+    final distance = _dragDistance;
+    _dragDistance = 0;
+    final navigate = distance < 0
+        ? widget.onNextEpisode
+        : widget.onPreviousEpisode;
+    // Fast short swipes must not bypass the deliberate 40% travel distance.
+    final commit =
+        !cancelled &&
+        !_pointerCancelled &&
+        distance.abs() >= width * .4 &&
+        navigate != null;
+    try {
+      await _settleSlide(commit ? (distance < 0 ? -1 : 1) : 0);
+      if (!mounted || !commit) return;
+      setState(() => _awaitingEpisode = true);
+      await navigate();
+      if (!mounted) return;
+      setState(() {
+        _awaitingEpisode = false;
+        _previewOpacity = 0;
+      });
+      if (_incomingPreview != null &&
+          !MediaQuery.disableAnimationsOf(context)) {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    } on TickerCanceled {
+      // Leaving the player disposes the transition without navigating again.
+    } finally {
+      if (mounted) {
+        setState(() {
+          _slide.value = 0;
+          _incomingPreview = null;
+          _awaitingEpisode = false;
+          _settling = false;
+        });
+        widget.onSwipeActivityChanged?.call(false);
+      }
     }
   }
 
   void _doubleTap(double width) {
+    if (_settling || _swiping) return;
     final seconds = _tapX < width * .25
         ? -10
         : _tapX >= width * .75
@@ -75,6 +176,7 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
   @override
   void dispose() {
     _feedbackTimer?.cancel();
+    _slide.dispose();
     super.dispose();
   }
 
@@ -86,74 +188,145 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
       explicitChildNodes: true,
       label: 'Reprodução',
       onTap: widget.onTap,
-      child: GestureDetector(
-        key: const Key('player-touch-surface'),
-        excludeFromSemantics: true,
-        behavior: HitTestBehavior.opaque,
-        dragStartBehavior: DragStartBehavior.down,
-        onTap: widget.onTap,
-        onDoubleTapDown: (details) => _tapX = details.localPosition.dx,
-        onDoubleTap: () => _doubleTap(box.maxWidth),
-        onHorizontalDragStart:
-            widget.onNextEpisode != null || widget.onPreviousEpisode != null
-            ? (_) => _dragDistance = 0
-            : null,
-        onHorizontalDragUpdate:
-            widget.onNextEpisode != null || widget.onPreviousEpisode != null
-            ? (details) => _dragDistance += details.delta.dx
-            : null,
-        onHorizontalDragEnd:
-            widget.onNextEpisode != null || widget.onPreviousEpisode != null
-            ? (_) => _endHorizontalDrag(box.maxWidth)
-            : null,
-        onHorizontalDragCancel: () => _dragDistance = 0,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 150),
-                    child: _feedback == null
-                        ? const SizedBox.shrink()
-                        : Align(
-                            key: ValueKey(_feedback),
-                            alignment: Alignment(
-                              _feedback! < 0
-                                  ? -.75
-                                  : _feedback! > 0
-                                  ? .75
-                                  : 0,
-                              0,
-                            ),
-                            child: DecoratedBox(
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Color(0x99000000),
-                              ),
-                              child: SizedBox.square(
-                                dimension: 76,
-                                child: Icon(
-                                  _feedback == 0
-                                      ? _centerActionIcon
-                                      : _feedback! < 0
-                                      ? Icons.replay_10
-                                      : Icons.forward_10,
-                                  size: 38,
-                                  color: Colors.white,
+      child: Listener(
+        onPointerDown: (_) => _pointerCancelled = false,
+        onPointerCancel: (_) => _pointerCancelled = true,
+        child: GestureDetector(
+          key: const Key('player-touch-surface'),
+          excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onTap: _settling || _swiping ? null : widget.onTap,
+          onDoubleTapDown: (details) => _tapX = details.localPosition.dx,
+          onDoubleTap: () => _doubleTap(box.maxWidth),
+          onHorizontalDragStart: _canSwipe ? _startHorizontalDrag : null,
+          onHorizontalDragUpdate: _canSwipe
+              ? (details) => _updateHorizontalDrag(details, box.maxWidth)
+              : null,
+          onHorizontalDragEnd: _canSwipe
+              ? (_) => unawaited(_endHorizontalDrag(box.maxWidth))
+              : null,
+          onHorizontalDragCancel: _canSwipe
+              ? () =>
+                    unawaited(_endHorizontalDrag(box.maxWidth, cancelled: true))
+              : null,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: ClipRect(
+                  child: AnimatedBuilder(
+                    animation: _slide,
+                    child: widget.child,
+                    builder: (context, child) {
+                      final fraction = _slide.value, progress = fraction.abs();
+                      final layers = <Widget>[
+                        Transform.translate(
+                          key: const Key('episode-outgoing-video'),
+                          offset: Offset(fraction * box.maxWidth * .85, 0),
+                          child: child,
+                        ),
+                        if (progress > 0 && _incomingPreview != null)
+                          IgnorePointer(
+                            key: const Key('episode-incoming-layer'),
+                            child: ExcludeSemantics(
+                              child: AnimatedOpacity(
+                                opacity: _previewOpacity,
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 150),
+                                child: Transform.translate(
+                                  key: const Key('episode-incoming-preview'),
+                                  offset: Offset(
+                                    (fraction < 0 ? 1 : -1) *
+                                        box.maxWidth *
+                                        .72 *
+                                        (1 - progress),
+                                    0,
+                                  ),
+                                  child: Transform.scale(
+                                    scale: .86 + .14 * progress,
+                                    child: Opacity(
+                                      opacity: (progress * 2).clamp(0, 1),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          _incomingPreview!,
+                                          if (_awaitingEpisode &&
+                                              widget
+                                                  .showTransitionLoadingIndicator)
+                                            const Center(
+                                              child:
+                                                  CircularProgressIndicator(),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
+                      ];
+                      return Stack(
+                        key: const Key('episode-swipe-layers'),
+                        fit: StackFit.expand,
+                        // Re-evaluate depth from the current finger position.
+                        // The stable keys preserve the native video while the
+                        // preview moves in front, or returns behind on reversal.
+                        children: progress < .4
+                            ? layers.reversed.toList()
+                            : layers,
+                      );
+                    },
                   ),
                 ),
               ),
-            ),
-          ],
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      child: _feedback == null
+                          ? const SizedBox.shrink()
+                          : Align(
+                              key: ValueKey(_feedback),
+                              alignment: Alignment(
+                                _feedback! < 0
+                                    ? -.75
+                                    : _feedback! > 0
+                                    ? .75
+                                    : 0,
+                                0,
+                              ),
+                              child: DecoratedBox(
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(0x99000000),
+                                ),
+                                child: SizedBox.square(
+                                  dimension: 76,
+                                  child: Icon(
+                                    _feedback == 0
+                                        ? _centerActionIcon
+                                        : _feedback! < 0
+                                        ? Icons.replay_10
+                                        : Icons.forward_10,
+                                    size: 38,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),

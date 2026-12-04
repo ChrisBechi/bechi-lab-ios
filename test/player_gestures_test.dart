@@ -1,10 +1,178 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bechi_player_prototype/player_episodes.dart';
 import 'package:bechi_player_prototype/player_gestures.dart';
+import 'player_episodes_test.dart' show VideoStandIn;
+
+Future<void> captureSwipe(
+  WidgetTester tester,
+  GlobalKey boundaryKey,
+  String name,
+) async {
+  if (!const bool.fromEnvironment('BECHI_CAPTURE_UI')) return;
+  await tester.pump();
+  await tester.runAsync(() async {
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 1.5);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    final folder = Directory('.local/episode-swipe41')
+      ..createSync(recursive: true);
+    await File(
+      '${folder.path}/$name.png',
+    ).writeAsBytes(data!.buffer.asUint8List());
+    image.dispose();
+  });
+}
 
 void main() {
+  testWidgets(
+    'episode transition follows the finger, rolls back and keeps the video mounted',
+    (tester) async {
+      var mountedVideo = 0, disposedVideo = 0, navigated = 0;
+      final boundary = GlobalKey(), ready = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: boundary,
+              child: PlayerTouchSurface(
+                onTap: () {},
+                onNextEpisode: () {
+                  navigated++;
+                  return ready.future;
+                },
+                nextEpisodePreview: const ColoredBox(
+                  color: Color(0xff113a55),
+                  child: Center(child: Text('NEXT EPISODE')),
+                ),
+                child: VideoStandIn(
+                  onMount: () => mountedVideo++,
+                  onDispose: () => disposedVideo++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      var gesture = await tester.startGesture(const Offset(720, 220));
+      await gesture.moveBy(const Offset(-200, 0));
+      await tester.pump();
+      final front = tester.widget<Transform>(
+        find.byKey(const Key('episode-outgoing-video')),
+      );
+      final back = tester.widget<Transform>(
+        find.byKey(const Key('episode-incoming-preview')),
+      );
+      expect(front.transform.storage[12], closeTo(-170, 1));
+      expect(back.transform.storage[12], closeTo(432, 1));
+      expect(
+        tester
+            .widget<Stack>(find.byKey(const Key('episode-swipe-layers')))
+            .children
+            .last
+            .key,
+        const Key('episode-outgoing-video'),
+      );
+      expect(navigated, 0);
+      await captureSwipe(tester, boundary, 'partial');
+      await gesture.moveBy(const Offset(-200, 0));
+      await tester.pump();
+      expect(
+        tester
+            .widget<Stack>(find.byKey(const Key('episode-swipe-layers')))
+            .children
+            .last
+            .key,
+        const Key('episode-incoming-layer'),
+      );
+      await gesture.moveBy(const Offset(200, 0));
+      await tester.pump();
+      expect(
+        tester
+            .widget<Stack>(find.byKey(const Key('episode-swipe-layers')))
+            .children
+            .last
+            .key,
+        const Key('episode-outgoing-video'),
+      );
+      expect(mountedVideo, 1);
+      expect(disposedVideo, 0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(navigated, 0);
+      expect(find.byKey(const Key('episode-incoming-preview')), findsNothing);
+      expect(
+        tester
+            .widget<Transform>(find.byKey(const Key('episode-outgoing-video')))
+            .transform
+            .storage[12],
+        0,
+      );
+      expect(mountedVideo, 1);
+      expect(disposedVideo, 0);
+      gesture = await tester.startGesture(const Offset(720, 220));
+      await gesture.moveBy(const Offset(-400, 0));
+      await tester.pump();
+      expect(navigated, 0);
+      await captureSwipe(tester, boundary, 'half');
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(navigated, 1);
+      expect(
+        tester
+            .widget<Transform>(
+              find.byKey(const Key('episode-incoming-preview')),
+            )
+            .transform
+            .storage[12],
+        0,
+      );
+      expect(find.text('NEXT EPISODE'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await captureSwipe(tester, boundary, 'committed');
+      ready.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('episode-incoming-preview')), findsNothing);
+      expect(mountedVideo, 1);
+      expect(disposedVideo, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('cancelled episode drag returns without navigating', (
+    tester,
+  ) async {
+    var navigated = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerTouchSurface(
+          onTap: () {},
+          onNextEpisode: () async {
+            navigated++;
+          },
+          nextEpisodePreview: const ColoredBox(color: Colors.blue),
+          child: const ColoredBox(color: Colors.black),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(720, 220));
+    await gesture.moveBy(const Offset(-400, 0));
+    await tester.pump();
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(navigated, 0);
+    expect(find.byKey(const Key('episode-incoming-preview')), findsNothing);
+  });
   testWidgets(
     'one tap only shows or hides controls and never toggles playback',
     (tester) async {
@@ -181,8 +349,12 @@ void main() {
               onTap: () => controls++,
               onTogglePlayback: () => playback++,
               onSeekBy: seeks.add,
-              onNextEpisode: () => next++,
-              onPreviousEpisode: () => previous++,
+              onNextEpisode: () async {
+                next++;
+              },
+              onPreviousEpisode: () async {
+                previous++;
+              },
               child: const ColoredBox(color: Colors.black),
             ),
           ),
@@ -224,7 +396,9 @@ void main() {
       MaterialApp(
         home: PlayerTouchSurface(
           onTap: () {},
-          onNextEpisode: () => next++,
+          onNextEpisode: () async {
+            next++;
+          },
           child: const ColoredBox(color: Colors.black),
         ),
       ),
@@ -316,8 +490,12 @@ void main() {
             child: PlayerTouchSurface(
               onTap: () => pauses++,
               onSeekBy: seeks.add,
-              onNextEpisode: () => episodeChanges++,
-              onPreviousEpisode: () => episodeChanges++,
+              onNextEpisode: () async {
+                episodeChanges++;
+              },
+              onPreviousEpisode: () async {
+                episodeChanges++;
+              },
               child: const ColoredBox(color: Colors.black),
             ),
           ),
