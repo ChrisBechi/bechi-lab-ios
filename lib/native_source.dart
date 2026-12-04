@@ -5,6 +5,7 @@ import 'hosted_source.dart';
 import 'bechi_api.dart';
 import 'source_case.dart';
 import 'sbt_fairplay.dart';
+import 'sbt_widevine.dart';
 
 class NativePlayback {
   NativePlayback({
@@ -17,6 +18,7 @@ class NativePlayback {
     this.variants = const [],
     this.isLive = false,
     this.fairplay,
+    this.widevine,
   });
   final String url, name, sourceType;
   final Map<String, String> headers;
@@ -25,6 +27,7 @@ class NativePlayback {
   final List<Map<String, dynamic>> variants;
   final bool isLive;
   final SbtFairPlay? fairplay;
+  final SbtWidevine? widevine;
 }
 
 class NativeSourceSession {
@@ -36,6 +39,7 @@ class NativeSourceSession {
     this.lookupFailed = _lookupFailed,
     this.pollInterval = const Duration(seconds: 2),
     this.preparationTimeout = const Duration(minutes: 4),
+    this.useWidevine,
   }) {
     _unregister = api.trackSession(close);
   }
@@ -74,6 +78,7 @@ class NativeSourceSession {
 
   final Future<bool> Function(String host) lookupFailed;
   final Duration pollInterval, preparationTimeout;
+  final bool? useWidevine;
   final scope = CancelScope();
   CancelScope? _tuning;
   String? _torrent, _stream, _titleId, _superflixPath, _superflixSession;
@@ -383,6 +388,7 @@ class NativeSourceSession {
       await api.prepareMedia(Uri.parse('${p['url']}'), scope: scope);
     }
     SbtFairPlay? fairplay;
+    SbtWidevine? widevine;
     if (source.sourceType == 'sbt') {
       final endpoint = api.mediaUri('${p['url']}'),
           origin = Uri.parse(api.origin);
@@ -403,10 +409,15 @@ class NativeSourceSession {
       final configuration = jsonMap(
         await _request('sbt/session/$_stream?${endpoint.query}'),
       );
-      fairplay = SbtFairPlay.fromSession(configuration);
-      p = {...p, 'url': fairplay.manifest};
+      if (useWidevine ?? Platform.isAndroid) {
+        widevine = SbtWidevine.fromSession(configuration);
+        p = {...p, 'url': widevine.manifest};
+      } else {
+        fairplay = SbtFairPlay.fromSession(configuration);
+        p = {...p, 'url': fairplay.manifest};
+      }
     }
-    current = _playback(p, fairplay: fairplay);
+    current = _playback(p, fairplay: fairplay, widevine: widevine);
     _deadline?.cancel();
     if (p['cache_managed'] == true) {
       _cacheLease = _stream;
@@ -431,6 +442,7 @@ class NativeSourceSession {
     Map<String, dynamic> p, {
     bool live = false,
     SbtFairPlay? fairplay,
+    SbtWidevine? widevine,
   }) {
     final raw = '${p['url'] ?? ''}';
     final url = raw.isEmpty ? null : api.mediaUri(raw);
@@ -469,6 +481,7 @@ class NativeSourceSession {
       ],
       isLive: live,
       fairplay: fairplay,
+      widevine: widevine,
     );
   }
 

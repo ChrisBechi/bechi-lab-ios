@@ -14,6 +14,7 @@ import 'source_case.dart';
 import 'playback_recovery.dart';
 import 'diagnostics.dart';
 import 'fairplay_player.dart';
+import 'widevine_player.dart';
 
 String? episodeAction(
   Map<String, dynamic>? data,
@@ -98,6 +99,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
             widget.source.sourceType == 'sbt' &&
                 defaultTargetPlatform == TargetPlatform.iOS
             ? FairPlayPlayer()
+            : widget.source.sourceType == 'sbt' &&
+                  defaultTargetPlatform == TargetPlatform.android
+            ? WidevinePlayer()
             : null,
         configuration: const PlayerConfiguration(
           bufferSize: 16 * 1024 * 1024,
@@ -485,7 +489,20 @@ class NativePlayerPageState extends State<NativePlayerPage>
                 (widget.api.preferences['resume'] == false
                     ? null
                     : data.position);
-      if (data.fairplay != null) {
+      if (data.widevine != null) {
+        final native = player.platform;
+        if (native is! WidevinePlayer) {
+          throw const ApiFailure(
+            'SBT_PLAYER',
+            'Esta fonte +SBT precisa do player protegido do Android.',
+          );
+        }
+        await native.openProtected(
+          data.widevine!,
+          start: start,
+          play: !userPaused,
+        );
+      } else if (data.fairplay != null) {
         final native = player.platform;
         if (native is! FairPlayPlayer) {
           throw const ApiFailure(
@@ -1124,6 +1141,11 @@ class NativePlayerPageState extends State<NativePlayerPage>
                   FairPlayVideo(
                     key: const Key('native-video'),
                     player: player.platform as FairPlayPlayer,
+                  )
+                else if (player.platform is WidevinePlayer)
+                  WidevineVideo(
+                    key: const Key('native-video'),
+                    player: player.platform as WidevinePlayer,
                   )
                 else
                   Video(

@@ -7,8 +7,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : FlutterActivity() {
     private var hostedSource: HostedSource? = null
+    private var widevine: WidevineBridge? = null
     private var fullscreen = false
 
     private fun updateSystemBars() {
@@ -31,6 +33,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         hostedSource = HostedSource(this, flutterEngine.dartExecutor.binaryMessenger)
+        widevine = WidevineBridge(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.bechiflix.native/application").setMethodCallHandler { call, result ->
             if (call.method == "info") {
                 val info = packageManager.getPackageInfo(packageName, 0)
@@ -57,6 +60,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        widevine?.dispose()
+        widevine = null
         hostedSource?.dispose()
         hostedSource = null
         super.onDestroy()
