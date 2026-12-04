@@ -294,9 +294,13 @@ void main() {
           final audioOutput = await native.getProperty('current-ao');
           expect(audioOutput, simulatorDecoderOnly ? 'null' : isNot('null'));
           stage('pause');
-          await tester.tap(find.byKey(const Key('native-video')));
+          final videoCenter = tester.getCenter(
+            find.byKey(const Key('native-video')),
+          );
+          await tester.tapAt(videoCenter);
+          await tester.pump(const Duration(milliseconds: 80));
+          await tester.tapAt(videoCenter);
           await until(tester, () => !player.state.playing);
-          expect(key.currentState!.controls, isTrue);
           // Native pause and the final queued position event arrive separately.
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 180)),

@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
 /// The video surface shares one tap recognizer so a double tap never also
-/// pauses playback. Control overlays belong above this surface in the Stack,
+/// toggles controls. Control overlays belong above this surface in the Stack,
 /// keeping their buttons independent of the double-tap recognition delay.
 class PlayerTouchSurface extends StatefulWidget {
   const PlayerTouchSurface({
@@ -10,14 +11,17 @@ class PlayerTouchSurface extends StatefulWidget {
     required this.child,
     required this.onTap,
     this.onSeekBy,
-    this.controlsVisible = true,
-    this.onShowControls,
+    this.onTogglePlayback,
+    this.playing = false,
+    this.onNextEpisode,
+    this.onPreviousEpisode,
   });
 
   final Widget child;
   final VoidCallback onTap;
-  final bool controlsVisible;
-  final VoidCallback? onShowControls;
+  final VoidCallback? onTogglePlayback;
+  final bool playing;
+  final VoidCallback? onNextEpisode, onPreviousEpisode;
   final ValueChanged<Duration>? onSeekBy;
 
   @override
@@ -27,20 +31,40 @@ class PlayerTouchSurface extends StatefulWidget {
 class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
   double _tapX = 0;
   int? _feedback;
+  IconData? _centerActionIcon;
   Timer? _feedbackTimer;
-  void _singleTap() {
-    if (widget.controlsVisible) {
-      widget.onTap();
+  double _dragDistance = 0;
+
+  void _endHorizontalDrag(double width) {
+    final distance = _dragDistance;
+    _dragDistance = 0;
+    // Fast short swipes must not bypass the deliberate 40% travel distance.
+    if (distance.abs() < width * .4) {
+      return;
+    }
+    if (distance < 0) {
+      widget.onNextEpisode?.call();
     } else {
-      widget.onShowControls?.call();
+      widget.onPreviousEpisode?.call();
     }
   }
 
   void _doubleTap(double width) {
-    final seek = widget.onSeekBy;
-    if (seek == null) return; // Live streams have no seekable timeline.
-    final seconds = _tapX < width / 2 ? -10 : 10;
-    seek(Duration(seconds: seconds));
+    final seconds = _tapX < width * .25
+        ? -10
+        : _tapX >= width * .75
+        ? 10
+        : 0;
+    if (seconds == 0) {
+      final toggle = widget.onTogglePlayback;
+      if (toggle == null) return;
+      _centerActionIcon = widget.playing ? Icons.pause : Icons.play_arrow;
+      toggle();
+    } else {
+      final seek = widget.onSeekBy;
+      if (seek == null) return; // Live streams have no seekable timeline.
+      seek(Duration(seconds: seconds));
+    }
     _feedbackTimer?.cancel();
     setState(() => _feedback = seconds);
     _feedbackTimer = Timer(const Duration(milliseconds: 650), () {
@@ -61,14 +85,28 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
       container: true,
       explicitChildNodes: true,
       label: 'Reprodução',
-      onTap: _singleTap,
+      onTap: widget.onTap,
       child: GestureDetector(
         key: const Key('player-touch-surface'),
         excludeFromSemantics: true,
         behavior: HitTestBehavior.opaque,
-        onTap: _singleTap,
+        dragStartBehavior: DragStartBehavior.down,
+        onTap: widget.onTap,
         onDoubleTapDown: (details) => _tapX = details.localPosition.dx,
         onDoubleTap: () => _doubleTap(box.maxWidth),
+        onHorizontalDragStart:
+            widget.onNextEpisode != null || widget.onPreviousEpisode != null
+            ? (_) => _dragDistance = 0
+            : null,
+        onHorizontalDragUpdate:
+            widget.onNextEpisode != null || widget.onPreviousEpisode != null
+            ? (details) => _dragDistance += details.delta.dx
+            : null,
+        onHorizontalDragEnd:
+            widget.onNextEpisode != null || widget.onPreviousEpisode != null
+            ? (_) => _endHorizontalDrag(box.maxWidth)
+            : null,
+        onHorizontalDragCancel: () => _dragDistance = 0,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -84,7 +122,14 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
                         ? const SizedBox.shrink()
                         : Align(
                             key: ValueKey(_feedback),
-                            alignment: Alignment(_feedback! < 0 ? -.5 : .5, 0),
+                            alignment: Alignment(
+                              _feedback! < 0
+                                  ? -.75
+                                  : _feedback! > 0
+                                  ? .75
+                                  : 0,
+                              0,
+                            ),
                             child: DecoratedBox(
                               decoration: const BoxDecoration(
                                 shape: BoxShape.circle,
@@ -93,7 +138,9 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
                               child: SizedBox.square(
                                 dimension: 76,
                                 child: Icon(
-                                  _feedback! < 0
+                                  _feedback == 0
+                                      ? _centerActionIcon
+                                      : _feedback! < 0
                                       ? Icons.replay_10
                                       : Icons.forward_10,
                                   size: 38,

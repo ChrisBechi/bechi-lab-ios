@@ -27,6 +27,20 @@ class PlayerEpisodeSeason {
   final List<PlayerEpisode> episodes;
 }
 
+/// Uses the same source-filtered episodes as the browser, including magnets.
+({String? previous, String? next}) playerEpisodeNeighbors(
+  List<PlayerEpisodeSeason> seasons,
+  String? streamId,
+) {
+  final episodes = seasons.expand((season) => season.episodes).toList();
+  final index = episodes.indexWhere((episode) => episode.streamId == streamId);
+  if (index < 0) return (previous: null, next: null);
+  return (
+    previous: index > 0 ? episodes[index - 1].streamId : null,
+    next: index + 1 < episodes.length ? episodes[index + 1].streamId : null,
+  );
+}
+
 /// One card per episode, retaining the source already selected in details.
 List<PlayerEpisodeSeason> playerEpisodeSeasons(
   List<Map<String, dynamic>> seasons,

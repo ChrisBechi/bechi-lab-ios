@@ -292,6 +292,32 @@ void main() {
       expect(state.disposedVideo, 0);
     },
   );
+  test(
+    'adjacent episodes stay in the selected source and cross season boundaries',
+    () {
+      final data = seasons();
+      expect(playerEpisodeNeighbors(data, 'source-1-1'), (
+        previous: null,
+        next: 'source-1-2',
+      ));
+      expect(playerEpisodeNeighbors(data, 'source-1-10'), (
+        previous: 'source-1-9',
+        next: 'source-2-1',
+      ));
+      expect(playerEpisodeNeighbors(data, 'source-2-1'), (
+        previous: 'source-1-10',
+        next: 'source-2-2',
+      ));
+      expect(playerEpisodeNeighbors(data, 'source-12-10'), (
+        previous: 'source-12-9',
+        next: null,
+      ));
+      expect(playerEpisodeNeighbors(data, 'another-source'), (
+        previous: null,
+        next: null,
+      ));
+    },
+  );
   testWidgets(
     'seasons and cards scroll horizontally and the chosen episode keeps its stream',
     (tester) async {

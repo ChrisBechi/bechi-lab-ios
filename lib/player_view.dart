@@ -1037,6 +1037,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
     final state = player.state, data = playback?.metadata;
     final live = widget.source.isLive,
         ready = mediaLoaded && !busy && error == null;
+    final neighbors = playerEpisodeNeighbors(
+      _episodeSeasons,
+      session.activeStreamId,
+    );
     final visible =
         busy ||
         error != null ||
@@ -1133,18 +1137,26 @@ class NativePlayerPageState extends State<NativePlayerPage>
             fit: StackFit.expand,
             children: [
               PlayerTouchSurface(
-                controlsVisible: controls,
-                onShowControls: () {
-                  setState(() => controls = true);
+                playing: state.playing,
+                onTap: () {
+                  setState(() => controls = !controls);
                   scheduleHide();
                 },
-                onTap: () async {
-                  if (ready) await togglePlayback();
-                  scheduleHide();
-                },
+                onTogglePlayback: ready
+                    ? () async {
+                        if (ready) await togglePlayback();
+                        scheduleHide();
+                      }
+                    : null,
                 onSeekBy: ready && !live
                     ? (offset) =>
                           unawaited(seek(player.state.position + offset))
+                    : null,
+                onNextEpisode: ready && !live && neighbors.next != null
+                    ? () => unawaited(changeEpisode(neighbors.next!))
+                    : null,
+                onPreviousEpisode: ready && !live && neighbors.previous != null
+                    ? () => unawaited(changeEpisode(neighbors.previous!))
                     : null,
                 child: player.platform is FairPlayPlayer
                     ? FairPlayVideo(

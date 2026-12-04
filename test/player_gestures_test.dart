@@ -6,16 +6,15 @@ import 'package:bechi_player_prototype/player_gestures.dart';
 
 void main() {
   testWidgets(
-    'hidden controls reveal first; only a visible-controls tap pauses',
+    'one tap only shows or hides controls and never toggles playback',
     (tester) async {
       var visible = false, playing = true, toggles = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: StatefulBuilder(
             builder: (context, setState) => PlayerTouchSurface(
-              controlsVisible: visible,
-              onShowControls: () => setState(() => visible = true),
-              onTap: () {
+              onTap: () => setState(() => visible = !visible),
+              onTogglePlayback: () {
                 playing = !playing;
                 toggles++;
               },
@@ -31,12 +30,14 @@ void main() {
       expect(toggles, 0);
       await tester.tapAt(const Offset(600, 200));
       await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
-      expect(playing, isFalse);
-      expect(toggles, 1);
+      expect(visible, isFalse);
+      expect(playing, isTrue);
+      expect(toggles, 0);
       await tester.tapAt(const Offset(600, 200));
       await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
       expect(playing, isTrue);
-      expect(toggles, 2);
+      expect(visible, isTrue);
+      expect(toggles, 0);
     },
   );
   testWidgets('video action remains accessible while seek feedback changes', (
@@ -53,7 +54,7 @@ void main() {
         ),
       ),
     );
-    for (final x in [200.0, 600.0]) {
+    for (final x in [100.0, 700.0]) {
       await tester.tapAt(Offset(x, 200));
       await tester.pump(const Duration(milliseconds: 80));
       await tester.tapAt(Offset(x, 200));
@@ -72,13 +73,15 @@ void main() {
     expect(tester.takeException(), isNull);
     semantics.dispose();
   });
-  testWidgets('one tap toggles playback once and never seeks', (tester) async {
-    var playing = true;
+  testWidgets('one tap anywhere toggles controls once and never seeks', (
+    tester,
+  ) async {
+    var visible = true;
     final seeks = <Duration>[];
     await tester.pumpWidget(
       MaterialApp(
         home: PlayerTouchSurface(
-          onTap: () => playing = !playing,
+          onTap: () => visible = !visible,
           onSeekBy: seeks.add,
           child: const ColoredBox(color: Colors.black),
         ),
@@ -86,11 +89,11 @@ void main() {
     );
     await tester.tapAt(const Offset(600, 200));
     await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
-    expect(playing, isFalse);
+    expect(visible, isFalse);
     expect(seeks, isEmpty);
     await tester.tapAt(const Offset(200, 200));
     await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
-    expect(playing, isTrue);
+    expect(visible, isTrue);
     expect(seeks, isEmpty);
   });
 
@@ -108,7 +111,7 @@ void main() {
         ),
       ),
     );
-    for (final x in [600.0, 200.0, 600.0]) {
+    for (final x in [700.0, 100.0, 700.0]) {
       await tester.tapAt(Offset(x, 200));
       await tester.pump(const Duration(milliseconds: 80));
       await tester.tapAt(Offset(x, 200));
@@ -122,6 +125,116 @@ void main() {
     }
     expect(seeks.map((offset) => offset.inSeconds), [10, -10, 10]);
     expect(pauses, 0);
+  });
+
+  testWidgets(
+    'double-tap zones are exactly 25 percent, 50 percent, 25 percent',
+    (tester) async {
+      var controls = 0, toggles = 0;
+      final seeks = <Duration>[];
+      var playing = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => PlayerTouchSurface(
+              playing: playing,
+              onTap: () => controls++,
+              onTogglePlayback: () => setState(() {
+                playing = !playing;
+                toggles++;
+              }),
+              onSeekBy: seeks.add,
+              child: const ColoredBox(color: Colors.black),
+            ),
+          ),
+        ),
+      );
+      for (final x in [199.0, 200.0, 400.0, 599.0, 600.0]) {
+        await tester.tapAt(Offset(x, 200));
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tapAt(Offset(x, 200));
+        await tester.pump(const Duration(milliseconds: 180));
+        if (x == 200 || x == 599) {
+          expect(find.byIcon(Icons.pause), findsOneWidget);
+        }
+        if (x == 400) expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+      }
+      expect(seeks.map((offset) => offset.inSeconds), [-10, 10]);
+      expect(toggles, 3);
+      expect(controls, 0);
+    },
+  );
+
+  for (final width in [568.0, 844.0]) {
+    testWidgets(
+      'episode swipe requires 40 percent of a $width-wide screen, even at high velocity',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 390));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        var next = 0, previous = 0, controls = 0, playback = 0;
+        final seeks = <Duration>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PlayerTouchSurface(
+              onTap: () => controls++,
+              onTogglePlayback: () => playback++,
+              onSeekBy: seeks.add,
+              onNextEpisode: () => next++,
+              onPreviousEpisode: () => previous++,
+              child: const ColoredBox(color: Colors.black),
+            ),
+          ),
+        );
+        for (final fraction in [-.35, .35]) {
+          await tester.flingFrom(
+            Offset(width * (fraction < 0 ? .9 : .1), 200),
+            Offset(width * fraction, 0),
+            2000,
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(next, 0);
+        expect(previous, 0);
+        final drag = await tester.startGesture(Offset(width * .9, 200));
+        await drag.moveBy(Offset(-width * .41, 0));
+        await tester.pump();
+        expect(next, 0, reason: 'Navigation waits for the finger to lift.');
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(next, 1);
+        expect(previous, 0);
+        await tester.dragFrom(Offset(width * .1, 200), Offset(width * .41, 0));
+        await tester.pumpAndSettle();
+        expect(previous, 1);
+        expect(next, 1);
+        expect(controls, 0);
+        expect(playback, 0);
+        expect(seeks, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('swipe in an unavailable episode direction does nothing', (
+    tester,
+  ) async {
+    var next = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerTouchSurface(
+          onTap: () {},
+          onNextEpisode: () => next++,
+          child: const ColoredBox(color: Colors.black),
+        ),
+      ),
+    );
+    await tester.dragFrom(const Offset(80, 250), const Offset(400, 0));
+    await tester.pumpAndSettle();
+    expect(next, 0);
+    await tester.dragFrom(const Offset(720, 250), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(next, 1);
   });
 
   testWidgets('control buttons consume their own taps', (tester) async {
@@ -177,15 +290,23 @@ void main() {
   testWidgets('episode swipe and season taps do not pause or seek the video', (
     tester,
   ) async {
-    var pauses = 0;
+    var pauses = 0, episodeChanges = 0;
     final seeks = <Duration>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: PlayerEpisodeBrowser(
-            seasons: const [
-              PlayerEpisodeSeason(1, []),
-              PlayerEpisodeSeason(2, []),
+            seasons: [
+              for (var s = 1; s <= 8; s++)
+                PlayerEpisodeSeason(s, [
+                  for (var e = 1; e <= 8; e++)
+                    PlayerEpisode(
+                      id: '$s-$e',
+                      streamId: 'stream-$s-$e',
+                      number: e,
+                      name: 'Episode $e',
+                    ),
+                ]),
             ],
             activeEpisodeId: null,
             controlsVisible: false,
@@ -195,6 +316,8 @@ void main() {
             child: PlayerTouchSurface(
               onTap: () => pauses++,
               onSeekBy: seeks.add,
+              onNextEpisode: () => episodeChanges++,
+              onPreviousEpisode: () => episodeChanges++,
               child: const ColoredBox(color: Colors.black),
             ),
           ),
@@ -205,8 +328,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('episode-season-2')));
     await tester.pumpAndSettle();
+    await tester.drag(
+      find.byKey(const Key('episode-seasons')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byKey(const ValueKey('episode-cards-2')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('episode-panel')), findsOneWidget);
     expect(pauses, 0);
     expect(seeks, isEmpty);
+    expect(episodeChanges, 0);
   });
 }
