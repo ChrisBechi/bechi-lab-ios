@@ -154,6 +154,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
   bool _restoreEpisodeControls = false;
   bool _episodesVisible = false;
   bool _episodeSwipeActive = false, _restoreSwipeControls = false;
+  bool _episodeSwipeLoading = false;
 
   void _episodeSwipeActivity(bool active) {
     if (!mounted || closing) return;
@@ -161,8 +162,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
       if (active) {
         _restoreSwipeControls = controls;
         controls = false;
+        _episodeSwipeLoading = false;
       } else {
         controls = _restoreSwipeControls;
+        _episodeSwipeLoading = false;
       }
       _episodeSwipeActive = active;
     });
@@ -174,6 +177,8 @@ class NativePlayerPageState extends State<NativePlayerPage>
   }
 
   Future<void> changeEpisodeBySwipe(String id) async {
+    if (!mounted || closing) return;
+    setState(() => _episodeSwipeLoading = true);
     await changeEpisode(id);
     final generation = revision;
     final deadline = DateTime.now().add(const Duration(seconds: 5));
@@ -1085,6 +1090,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
         .firstOrNull;
     final visible =
         busy ||
+        _episodeSwipeLoading ||
         error != null ||
         (!_episodeSwipeActive &&
             !_episodesVisible &&
@@ -1203,7 +1209,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                     ? () => changeEpisodeBySwipe(neighbors.previous!)
                     : null,
                 onSwipeActivityChanged: _episodeSwipeActivity,
-                showTransitionLoadingIndicator: !busy,
+                showTransitionLoadingIndicator: false,
                 nextEpisodePreview: nextEpisode == null
                     ? null
                     : EpisodeSwipePreview(episode: nextEpisode, next: true),
@@ -1248,6 +1254,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
                         ),
                       ),
               ),
+              if (_episodeSwipeLoading)
+                Positioned.fill(
+                  child: PlayerLoadingOverlay(showProgress: error == null),
+                ),
               if (visible)
                 const IgnorePointer(
                   child: DecoratedBox(
@@ -1367,7 +1377,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
                     ),
                   ),
                 ),
-              if ((busy || state.buffering) && error == null)
+              if (!_episodeSwipeLoading &&
+                  (busy || state.buffering) &&
+                  error == null)
                 Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

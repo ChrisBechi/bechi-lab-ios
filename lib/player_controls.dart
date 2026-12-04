@@ -1,5 +1,27 @@
 import 'package:flutter/material.dart';
 
+class PlayerLoadingOverlay extends StatelessWidget {
+  const PlayerLoadingOverlay({super.key, this.showProgress = true});
+  final bool showProgress;
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    key: const Key('player-loading-black-background'),
+    color: Colors.black,
+    child: showProgress
+        ? const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 10),
+                Text('Carregando vídeo…'),
+              ],
+            ),
+          )
+        : null,
+  );
+}
+
 String playerTime(Duration duration) {
   final s = duration.isNegative ? 0 : duration.inSeconds;
   final h = s ~/ 3600;

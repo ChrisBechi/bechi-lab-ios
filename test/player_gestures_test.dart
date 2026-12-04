@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bechi_player_prototype/player_episodes.dart';
 import 'package:bechi_player_prototype/player_gestures.dart';
+import 'package:bechi_player_prototype/player_controls.dart';
 import 'player_episodes_test.dart' show VideoStandIn;
 
 Future<void> captureSwipe(
@@ -31,6 +32,59 @@ Future<void> captureSwipe(
 }
 
 void main() {
+  testWidgets(
+    'episode preparation has one loading indicator over a fully black background',
+    (tester) async {
+      var loading = false;
+      final next = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  PlayerTouchSurface(
+                    onTap: () {},
+                    showTransitionLoadingIndicator: false,
+                    nextEpisodePreview: const ColoredBox(color: Colors.blue),
+                    onNextEpisode: () {
+                      setState(() => loading = true);
+                      return next.future;
+                    },
+                    onSwipeActivityChanged: (active) {
+                      if (!active) setState(() => loading = false);
+                    },
+                    child: const ColoredBox(color: Colors.green),
+                  ),
+                  if (loading)
+                    const Positioned.fill(child: PlayerLoadingOverlay()),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.dragFrom(const Offset(720, 200), const Offset(-400, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Carregando vídeo…'), findsOneWidget);
+      final background = find.byKey(
+        const Key('player-loading-black-background'),
+      );
+      expect(tester.widget<ColoredBox>(background).color, Colors.black);
+      expect(tester.getRect(background), const Rect.fromLTWH(0, 0, 800, 600));
+      next.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PlayerLoadingOverlay), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'video starts centered before any gesture and stays centered after readiness and resize',
     (tester) async {
