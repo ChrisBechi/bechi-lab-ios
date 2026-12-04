@@ -52,10 +52,10 @@ private class SbtLicenseCallback(private val config: SbtWidevineConfiguration) :
     // Widevine provisioning is the standard OS/CDM flow and has no source token.
     private val provisioning = HttpMediaDrmCallback(null, DefaultHttpDataSource.Factory())
 
-    override fun executeProvisionRequest(uuid: UUID, request: ExoMediaDrm.ProvisionRequest): ByteArray =
+    override fun executeProvisionRequest(uuid: UUID, request: ExoMediaDrm.ProvisionRequest): MediaDrmCallback.Response =
         provisioning.executeProvisionRequest(uuid, request)
 
-    override fun executeKeyRequest(uuid: UUID, request: ExoMediaDrm.KeyRequest): ByteArray {
+    override fun executeKeyRequest(uuid: UUID, request: ExoMediaDrm.KeyRequest): MediaDrmCallback.Response {
         val uri = Uri.parse(config.license.toString())
         var connection: HttpURLConnection? = null
         try {
@@ -80,7 +80,7 @@ private class SbtLicenseCallback(private val config: SbtWidevineConfiguration) :
                 }
             }
             if (out.size() == 0) throw IOException("Empty DRM response")
-            return out.toByteArray()
+            return MediaDrmCallback.Response(out.toByteArray())
         } catch (_: Exception) {
             // Never include the signed media URL, headers or response body.
             throw MediaDrmCallbackException(DataSpec(uri), uri, emptyMap(), 0, IOException("SBT license unavailable"))
