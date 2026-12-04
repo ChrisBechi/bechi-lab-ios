@@ -10,10 +10,14 @@ class PlayerTouchSurface extends StatefulWidget {
     required this.child,
     required this.onTap,
     this.onSeekBy,
+    this.controlsVisible = true,
+    this.onShowControls,
   });
 
   final Widget child;
   final VoidCallback onTap;
+  final bool controlsVisible;
+  final VoidCallback? onShowControls;
   final ValueChanged<Duration>? onSeekBy;
 
   @override
@@ -24,6 +28,13 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
   double _tapX = 0;
   int? _feedback;
   Timer? _feedbackTimer;
+  void _singleTap() {
+    if (widget.controlsVisible) {
+      widget.onTap();
+    } else {
+      widget.onShowControls?.call();
+    }
+  }
 
   void _doubleTap(double width) {
     final seek = widget.onSeekBy;
@@ -50,12 +61,12 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
       container: true,
       explicitChildNodes: true,
       label: 'Reprodução',
-      onTap: widget.onTap,
+      onTap: _singleTap,
       child: GestureDetector(
         key: const Key('player-touch-surface'),
         excludeFromSemantics: true,
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
+        onTap: _singleTap,
         onDoubleTapDown: (details) => _tapX = details.localPosition.dx,
         onDoubleTap: () => _doubleTap(box.maxWidth),
         child: Stack(

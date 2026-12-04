@@ -85,9 +85,11 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
           widget.onVisibilityChanged(false);
         }
       });
-  final _episodes = ScrollController(), _seasons = ScrollController();
+  final _episodes = ScrollController(keepScrollOffset: false),
+      _seasons = ScrollController();
   bool _announced = false, _dragging = false, _selecting = false;
   bool _needsAlignment = false;
+  bool _alignSeasonStrip = false;
   int _season = 0;
   double _travel = 1, _cardExtent = 1, _seasonExtent = 1;
   bool get isOpen => _announced;
@@ -103,13 +105,20 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
     );
     _announced = true;
     _needsAlignment = true;
+    _alignSeasonStrip = true;
     widget.onVisibilityChanged(true);
   }
 
-  void _scrollToCurrent() {
+  void _scrollToCurrent({required bool alignSeasonStrip}) {
+    final selectedSeason = _season;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_announced || _season >= widget.seasons.length) return;
-      if (_seasons.hasClients) {
+      if (!mounted ||
+          !_announced ||
+          selectedSeason != _season ||
+          _season >= widget.seasons.length) {
+        return;
+      }
+      if (alignSeasonStrip && _seasons.hasClients) {
         _seasons.jumpTo(
           (_season * _seasonExtent).clamp(
             0.0,
@@ -128,6 +137,18 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
           ),
         );
       }
+    });
+  }
+
+  void _selectSeason(int index) {
+    if (index == _season) return;
+    // Only the episode rail resets. Never reposition the season button that
+    // the user just touched, or restore the previous season's image viewport.
+    if (_episodes.hasClients) _episodes.jumpTo(0);
+    setState(() {
+      _season = index;
+      _needsAlignment = true;
+      _alignSeasonStrip = false;
     });
   }
 
@@ -269,7 +290,13 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                     offset: Offset(0, box.maxHeight * (1 - p)),
                     child: Opacity(
                       opacity: (p / .25).clamp(0, 1),
-                      child: _panel(context, box, p),
+                      child: GestureDetector(
+                        key: const Key('episode-panel-content'),
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: () {},
+                        child: _panel(context, box, p),
+                      ),
                     ),
                   ),
                 ],
@@ -307,6 +334,7 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
       tiny ? 32.0 : 38.0,
       scaler.scale(seasonSize) * 1.2 + (tiny ? 12 : 14),
     );
+    const railBottomInset = 6.0;
     final metaHeight =
         scaler.scale(episodeSize) * 1.25 * titleLines +
         scaler.scale(descriptionSize) * 1.3 * descriptionLines +
@@ -314,7 +342,7 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
     final height = box.maxHeight - padding.top - padding.bottom - 16;
     final listHeight = math.max(
       40.0,
-      height - headerHeight - seasonHeight - (tiny ? 14 : 20),
+      height - headerHeight - seasonHeight - railBottomInset - (tiny ? 14 : 20),
     );
     final imageHeight = math.max(36.0, listHeight - metaHeight);
     final width = math.min(
@@ -335,7 +363,7 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
     final season = widget.seasons[_season.clamp(0, widget.seasons.length - 1)];
     if (_needsAlignment) {
       _needsAlignment = false;
-      _scrollToCurrent();
+      _scrollToCurrent(alignSeasonStrip: _alignSeasonStrip);
     }
     return ScrollConfiguration(
       // Keep swipe scrolling, without an interactive scrollbar covering chips.
@@ -389,43 +417,48 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                 child: Opacity(
                   opacity: headerOpacity,
                   child: SizedBox(
-                    height: seasonHeight,
-                    child: ListView.separated(
-                      key: const Key('episode-seasons'),
-                      controller: _seasons,
-                      scrollDirection: Axis.horizontal,
-                      padding: EdgeInsets.only(right: gutter),
-                      itemCount: widget.seasons.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, index) => SizedBox(
-                        width: chipWidth,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: TextButton(
-                            key: ValueKey(
-                              'episode-season-${widget.seasons[index].number}',
-                            ),
-                            style: TextButton.styleFrom(
-                              backgroundColor: _season == index
-                                  ? Colors.white
-                                  : const Color(0xC0333333),
-                              foregroundColor: _season == index
-                                  ? Colors.black
-                                  : Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(9),
+                    height: seasonHeight + railBottomInset,
+                    child: GestureDetector(
+                      // A vertical slip on a season must not dismiss the panel.
+                      // Horizontal drags still belong to the child ListView.
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onVerticalDragUpdate: (_) {},
+                      child: ListView.separated(
+                        key: const Key('episode-seasons'),
+                        controller: _seasons,
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.only(
+                          right: gutter,
+                          bottom: railBottomInset,
+                        ),
+                        itemCount: widget.seasons.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) => SizedBox(
+                          width: chipWidth,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: TextButton(
+                              key: ValueKey(
+                                'episode-season-${widget.seasons[index].number}',
                               ),
-                              padding: EdgeInsets.zero,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _season = index;
-                                _needsAlignment = true;
-                              });
-                            },
-                            child: Text(
-                              'Temporada ${widget.seasons[index].number}',
-                              style: TextStyle(fontSize: seasonSize),
+                              style: TextButton.styleFrom(
+                                backgroundColor: _season == index
+                                    ? Colors.white
+                                    : const Color(0xC0333333),
+                                foregroundColor: _season == index
+                                    ? Colors.black
+                                    : Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                padding: EdgeInsets.zero,
+                              ),
+                              onPressed: () => _selectSeason(index),
+                              child: Text(
+                                'Temporada ${widget.seasons[index].number}',
+                                style: TextStyle(fontSize: seasonSize),
+                              ),
                             ),
                           ),
                         ),
@@ -475,6 +508,9 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                                           children: [
                                             _EpisodeArt(
                                               ep.thumbnail,
+                                              key: ValueKey(
+                                                'episode-art-${ep.id}',
+                                              ),
                                               iconSize: tiny ? 26 : 34,
                                             ),
                                             if (active ||
@@ -569,10 +605,34 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
   }
 }
 
-class _EpisodeArt extends StatelessWidget {
-  const _EpisodeArt(this.path, {this.iconSize = 34});
+class _EpisodeArt extends StatefulWidget {
+  const _EpisodeArt(this.path, {super.key, this.iconSize = 34});
   final String? path;
   final double iconSize;
+  @override
+  State<_EpisodeArt> createState() => _EpisodeArtState();
+}
+
+class _EpisodeArtState extends State<_EpisodeArt> {
+  Timer? _retry;
+  int _attempt = 0;
+
+  @override
+  void didUpdateWidget(covariant _EpisodeArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) {
+      _retry?.cancel();
+      _retry = null;
+      _attempt = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final fallback = ColoredBox(
@@ -581,21 +641,45 @@ class _EpisodeArt extends StatelessWidget {
         child: Icon(
           Icons.play_circle_outline,
           color: Colors.white38,
-          size: iconSize,
+          size: widget.iconSize,
         ),
       ),
     );
     final url = (ServerScope.maybeOf(context)?.connection ?? ServerConnection())
-        .artworkUri(path);
+        .artworkUri(widget.path);
     return url == null || !['http', 'https'].contains(url.scheme)
         ? fallback
-        : Image.network(
-            url.toString(),
-            fit: BoxFit.cover,
-            cacheWidth: 800,
-            gaplessPlayback: true,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) => fallback,
+        : LayoutBuilder(
+            builder: (context, box) => Image.network(
+              url.toString(),
+              key: ValueKey('${url.toString()}:$_attempt'),
+              fit: BoxFit.cover,
+              cacheWidth:
+                  (box.maxWidth * MediaQuery.devicePixelRatioOf(context))
+                      .ceil()
+                      .clamp(160, 800),
+              excludeFromSemantics: true,
+              frameBuilder: (_, child, frame, synchronouslyLoaded) =>
+                  synchronouslyLoaded || frame != null
+                  ? child
+                  : const ColoredBox(
+                      key: Key('episode-art-loading'),
+                      color: Color(0xff1b2c3a),
+                    ),
+              errorBuilder: (_, _, _) {
+                if (_attempt == 0 && _retry == null) {
+                  _retry = Timer(const Duration(milliseconds: 500), () {
+                    if (mounted) setState(() => _attempt = 1);
+                  });
+                }
+                return _attempt == 0
+                    ? const ColoredBox(
+                        key: Key('episode-art-loading'),
+                        color: Color(0xff1b2c3a),
+                      )
+                    : fallback;
+              },
+            ),
           );
   }
 }

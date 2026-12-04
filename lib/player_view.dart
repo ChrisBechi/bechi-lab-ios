@@ -1133,8 +1133,12 @@ class NativePlayerPageState extends State<NativePlayerPage>
             fit: StackFit.expand,
             children: [
               PlayerTouchSurface(
-                onTap: () async {
+                controlsVisible: controls,
+                onShowControls: () {
                   setState(() => controls = true);
+                  scheduleHide();
+                },
+                onTap: () async {
                   if (ready) await togglePlayback();
                   scheduleHide();
                 },

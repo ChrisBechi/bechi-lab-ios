@@ -33,12 +33,14 @@ class Harness extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.active = '1-1',
     this.platform,
+    this.data,
   });
   final bool controls, enabled;
   final double scale;
   final EdgeInsets padding;
   final String active;
   final TargetPlatform? platform;
+  final List<PlayerEpisodeSeason>? data;
   @override
   State<Harness> createState() => HarnessState();
 }
@@ -62,7 +64,7 @@ class HarnessState extends State<Harness> {
           key: boundary,
           child: PlayerEpisodeBrowser(
             key: browser,
-            seasons: seasons(),
+            seasons: widget.data ?? seasons(),
             activeEpisodeId: widget.active,
             controlsVisible: widget.controls,
             enabled: widget.enabled,
@@ -137,6 +139,7 @@ Future<HarnessState> mount(
   EdgeInsets padding = EdgeInsets.zero,
   String active = '1-1',
   TargetPlatform? platform,
+  List<PlayerEpisodeSeason>? data,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -150,6 +153,7 @@ Future<HarnessState> mount(
       padding: padding,
       active: active,
       platform: platform,
+      data: data,
     ),
   );
   return key.currentState!;
@@ -332,6 +336,77 @@ void main() {
     },
   );
   testWidgets(
+    'changing a season keeps the season strip stationary and resets only episode cards',
+    (tester) async {
+      final state = await mount(tester);
+      state.browser.currentState!.open();
+      await tester.pumpAndSettle();
+      final strip = find.byKey(const Key('episode-seasons'));
+      await tester.drag(strip, const Offset(-150, 0));
+      await tester.pumpAndSettle();
+      final controller = tester.widget<ListView>(strip).controller!;
+      final before = controller.offset;
+      final chip = find.byKey(const ValueKey('episode-season-3'));
+      final beforeRect = tester.getRect(chip);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(controller.offset, closeTo(before, .01));
+      expect(tester.getRect(chip), beforeRect);
+      expect(state.browser.currentState!.isOpen, isTrue);
+      final cards = find.byKey(const ValueKey('episode-cards-3'));
+      await tester.drag(cards, const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('episode-season-4')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListView>(find.byKey(const ValueKey('episode-cards-4')))
+            .controller!
+            .offset,
+        0,
+      );
+      expect(controller.offset, closeTo(before, .01));
+      expect(
+        find.byKey(const ValueKey('player-episode-4-1')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(state.visibility, [true]);
+      expect(state.selected, isEmpty);
+    },
+  );
+  testWidgets('season strip vertical slips and gaps never dismiss the panel', (
+    tester,
+  ) async {
+    final state = await mount(tester);
+    state.browser.currentState!.open();
+    await tester.pumpAndSettle();
+    final strip = find.byKey(const Key('episode-seasons'));
+    await tester.flingFrom(tester.getCenter(strip), const Offset(0, 160), 1000);
+    await tester.pumpAndSettle();
+    expect(state.browser.currentState!.isOpen, isTrue);
+    expect(
+      tester
+          .widget<Transform>(find.byKey(const Key('episode-panel')))
+          .transform
+          .storage[13],
+      0,
+    );
+    final row = tester.getRect(strip);
+    final chip1 = tester.getRect(
+      find.byKey(const ValueKey('episode-season-1')),
+    );
+    final chip2 = tester.getRect(
+      find.byKey(const ValueKey('episode-season-2')),
+    );
+    await tester.tapAt(Offset((chip1.right + chip2.left) / 2, row.center.dy));
+    await tester.pumpAndSettle();
+    await tester.tapAt(Offset(row.center.dx, row.bottom - 2));
+    await tester.pumpAndSettle();
+    expect(state.visibility, [true]);
+    expect(state.selected, isEmpty);
+    expect(find.byType(RawScrollbar), findsNothing);
+  });
+  testWidgets(
     'opening reveals the current season and off-screen episode without restarting it',
     (tester) async {
       final state = await mount(tester, active: '8-9');
@@ -435,7 +510,7 @@ void main() {
       expect(state.browser.currentState!.isOpen, isFalse);
       state.browser.currentState!.open();
       await tester.pumpAndSettle();
-      await tester.flingFrom(const Offset(420, 90), const Offset(0, 220), 1000);
+      await tester.flingFrom(const Offset(420, 25), const Offset(0, 220), 1000);
       await tester.pumpAndSettle();
       expect(state.browser.currentState!.isOpen, isFalse);
       expect(state.selected, isEmpty);

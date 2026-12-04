@@ -75,16 +75,8 @@ Future<void> showControls(
   final wasPlaying = key.currentState!.player.state.playing;
   await tester.tap(find.byKey(const Key('native-video')));
   await until(tester, () => key.currentState!.controls);
-  // A surface tap now toggles playback as well as revealing controls.
-  await until(
-    tester,
-    () => key.currentState!.player.state.playing != wasPlaying,
-  );
-  await key.currentState!.togglePlayback();
-  await until(
-    tester,
-    () => key.currentState!.player.state.playing == wasPlaying,
-  );
+  // Hidden controls are revealed without toggling playback.
+  expect(key.currentState!.player.state.playing, wasPlaying);
   key.currentState!.scheduleHide();
 }
 

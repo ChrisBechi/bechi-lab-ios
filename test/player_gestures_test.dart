@@ -5,6 +5,40 @@ import 'package:bechi_player_prototype/player_episodes.dart';
 import 'package:bechi_player_prototype/player_gestures.dart';
 
 void main() {
+  testWidgets(
+    'hidden controls reveal first; only a visible-controls tap pauses',
+    (tester) async {
+      var visible = false, playing = true, toggles = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => PlayerTouchSurface(
+              controlsVisible: visible,
+              onShowControls: () => setState(() => visible = true),
+              onTap: () {
+                playing = !playing;
+                toggles++;
+              },
+              child: const ColoredBox(color: Colors.black),
+            ),
+          ),
+        ),
+      );
+      await tester.tapAt(const Offset(600, 200));
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
+      expect(visible, isTrue);
+      expect(playing, isTrue);
+      expect(toggles, 0);
+      await tester.tapAt(const Offset(600, 200));
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
+      expect(playing, isFalse);
+      expect(toggles, 1);
+      await tester.tapAt(const Offset(600, 200));
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 20));
+      expect(playing, isTrue);
+      expect(toggles, 2);
+    },
+  );
   testWidgets('video action remains accessible while seek feedback changes', (
     tester,
   ) async {
