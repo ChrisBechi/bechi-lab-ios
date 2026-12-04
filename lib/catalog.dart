@@ -17,6 +17,7 @@ import 'source_case.dart';
 import 'native_source.dart';
 import 'torrent_preparation.dart';
 import 'server_connection.dart';
+import 'imdb_rating.dart';
 part 'title_details.dart';
 part 'live_guide.dart';
 part 'live_categories.dart';
@@ -801,33 +802,11 @@ class _FeedState extends State<Feed> {
                           t['backdrop'] ??
                           t['poster'],
                     ),
-                    if (t['drive_source'] == true || t['online_source'] == true)
+                    if (imdbRatingLabel(t['imdb_rating']) != null)
                       Positioned(
                         right: 4,
                         top: 6,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (t['drive_source'] == true)
-                              const _CoverBadge('Drive', Icons.cloud_outlined),
-                            if (t['online_source'] == true)
-                              const _CoverBadge('Online', Icons.wifi),
-                          ],
-                        ),
-                      ),
-                    if (jsonMap(t['ranking'])['available'] == false)
-                      const Positioned(
-                        top: 8,
-                        left: 4,
-                        right: 4,
-                        child: ColoredBox(
-                          color: Colors.black87,
-                          child: Text(
-                            'Indisponível',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 10),
-                          ),
-                        ),
+                        child: ImdbRatingBadge(rating: t['imdb_rating']),
                       ),
                     if (resume &&
                         t['duration_ms'] is num &&

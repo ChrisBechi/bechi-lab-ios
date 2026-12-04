@@ -46,6 +46,7 @@ class CatalogApi extends BechiApi {
                 'slug': '',
                 'name': 'Um lançamento',
                 'ranking': {'position': 1, 'available': false},
+                'imdb_rating': '7.8',
               },
             ],
           },
@@ -187,7 +188,7 @@ void main() {
       expect(find.text('1'), findsOneWidget);
       final cover = find
           .ancestor(
-            of: find.text('Indisponível'),
+            of: find.text('7,8'),
             matching: find.byType(ClipRRect),
           )
           .first;

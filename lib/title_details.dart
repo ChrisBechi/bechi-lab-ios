@@ -628,21 +628,11 @@ class _TitleDetailsState extends State<TitleDetails> {
                             ].whereType<Object>().join(' · '),
                             style: const TextStyle(fontSize: 12),
                           ),
-                          if (title['drive_source'] == true ||
-                              title['online_source'] == true)
+                          if (imdbRatingLabel(title['imdb_rating']) != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 6, bottom: 6),
-                              child: Wrap(
-                                spacing: 6,
-                                children: [
-                                  if (title['drive_source'] == true)
-                                    const _CoverBadge(
-                                      'Drive',
-                                      Icons.cloud_outlined,
-                                    ),
-                                  if (title['online_source'] == true)
-                                    const _CoverBadge('Online', Icons.wifi),
-                                ],
+                              child: ImdbRatingBadge(
+                                rating: title['imdb_rating'],
                               ),
                             ),
                           const SizedBox(height: 8),
