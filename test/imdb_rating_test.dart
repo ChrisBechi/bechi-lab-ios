@@ -38,13 +38,13 @@ void main() {
         home: Scaffold(body: ImdbRatingBadge(rating: '8.2')),
       ),
     );
-    expect(find.text('IMDb'), findsOneWidget);
+    expect(find.text('IMDB'), findsOneWidget);
     expect(find.text('8,2'), findsOneWidget);
-    expect(find.bySemanticsLabel('IMDb: 8,2 de 10'), findsOneWidget);
+    expect(find.bySemanticsLabel('IMDB: 8,2 de 10'), findsOneWidget);
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: ImdbRatingBadge(rating: null))),
     );
-    expect(find.text('IMDb'), findsNothing);
+    expect(find.text('IMDB'), findsNothing);
     semantics.dispose();
   });
 }

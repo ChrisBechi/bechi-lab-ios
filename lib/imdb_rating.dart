@@ -19,7 +19,7 @@ class ImdbRatingBadge extends StatelessWidget {
     final label = imdbRatingLabel(rating);
     if (label == null) return const SizedBox.shrink();
     return Semantics(
-      label: 'IMDb: $label de 10',
+      label: 'IMDB: $label de 10',
       child: ExcludeSemantics(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
@@ -37,7 +37,7 @@ class ImdbRatingBadge extends StatelessWidget {
                   borderRadius: BorderRadius.circular(2),
                 ),
                 child: const Text(
-                  'IMDb',
+                  'IMDB',
                   style: TextStyle(
                     color: Color(0xff111111),
                     fontSize: 8.5,
