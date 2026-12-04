@@ -45,50 +45,58 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) => GestureDetector(
-      key: const Key('player-touch-surface'),
-      behavior: HitTestBehavior.opaque,
+    builder: (context, box) => Semantics(
+      key: const Key('player-video-semantics'),
+      container: true,
+      explicitChildNodes: true,
+      label: 'Reprodução',
       onTap: widget.onTap,
-      onDoubleTapDown: (details) => _tapX = details.localPosition.dx,
-      onDoubleTap: () => _doubleTap(box.maxWidth),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 150),
-                  child: _feedback == null
-                      ? const SizedBox.shrink()
-                      : Align(
-                          key: ValueKey(_feedback),
-                          alignment: Alignment(_feedback! < 0 ? -.5 : .5, 0),
-                          child: DecoratedBox(
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0x99000000),
-                            ),
-                            child: SizedBox.square(
-                              dimension: 76,
-                              child: Icon(
-                                _feedback! < 0
-                                    ? Icons.replay_10
-                                    : Icons.forward_10,
-                                size: 38,
-                                color: Colors.white,
+      child: GestureDetector(
+        key: const Key('player-touch-surface'),
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onDoubleTapDown: (details) => _tapX = details.localPosition.dx,
+        onDoubleTap: () => _doubleTap(box.maxWidth),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 150),
+                    child: _feedback == null
+                        ? const SizedBox.shrink()
+                        : Align(
+                            key: ValueKey(_feedback),
+                            alignment: Alignment(_feedback! < 0 ? -.5 : .5, 0),
+                            child: DecoratedBox(
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0x99000000),
+                              ),
+                              child: SizedBox.square(
+                                dimension: 76,
+                                child: Icon(
+                                  _feedback! < 0
+                                      ? Icons.replay_10
+                                      : Icons.forward_10,
+                                  size: 38,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

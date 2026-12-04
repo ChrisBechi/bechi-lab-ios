@@ -5,6 +5,39 @@ import 'package:bechi_player_prototype/player_episodes.dart';
 import 'package:bechi_player_prototype/player_gestures.dart';
 
 void main() {
+  testWidgets('video action remains accessible while seek feedback changes', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerTouchSurface(
+          onTap: () => taps++,
+          onSeekBy: (_) {},
+          child: const ColoredBox(color: Colors.black),
+        ),
+      ),
+    );
+    for (final x in [200.0, 600.0]) {
+      await tester.tapAt(Offset(x, 200));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(Offset(x, 200));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byKey(const Key('player-video-semantics'))),
+        matchesSemantics(label: 'Reprodução', hasTapAction: true),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(taps, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
   testWidgets('one tap toggles playback once and never seeks', (tester) async {
     var playing = true;
     final seeks = <Duration>[];

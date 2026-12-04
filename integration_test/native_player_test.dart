@@ -364,6 +364,10 @@ void main() {
             key.currentState!.scheduleHide();
             await until(tester, () => !key.currentState!.controls);
             await key.currentState!.seek(Duration.zero);
+            await until(
+              tester,
+              () => player.state.position < const Duration(seconds: 1),
+            );
             final size =
                 tester.view.physicalSize / tester.view.devicePixelRatio;
             final before = player.state.position;
