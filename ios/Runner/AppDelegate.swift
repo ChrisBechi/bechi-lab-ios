@@ -19,6 +19,9 @@ import AVFAudio
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BechiFairPlay") {
+      FairPlayBridge.register(with: registrar)
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BechiApplicationInfo") {
       let channel = FlutterMethodChannel(name: "app.bechiflix.native/application", binaryMessenger: registrar.messenger())
       applicationChannel = channel

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E6293A512FE94D5200BFC001 /* FairPlayPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6293A512FE94D5200BFC002 /* FairPlayPlayer.swift */; };
 		A832D4252EE230BA87F20781 /* HostedSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A832D4252EE230BA87F20782 /* HostedSource.swift */; };
 		C271D8122FE851BC98F30901 /* HostedPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C271D8122FE851BC98F30902 /* HostedPreparation.swift */; };
 		B942D5362EE230BA87F20781 /* CatalogTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B942D5362EE230BA87F20782 /* CatalogTabs.swift */; };
@@ -45,6 +46,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E6293A512FE94D5200BFC002 /* FairPlayPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FairPlayPlayer.swift; sourceTree = "<group>"; };
 		A832D4252EE230BA87F20782 /* HostedSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedSource.swift; sourceTree = "<group>"; };
 		C271D8122FE851BC98F30902 /* HostedPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedPreparation.swift; sourceTree = "<group>"; };
 		B942D5362EE230BA87F20782 /* CatalogTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogTabs.swift; sourceTree = "<group>"; };
@@ -123,6 +125,7 @@
 			children = (
 				A832D4252EE230BA87F20782 /* HostedSource.swift */,
 				C271D8122FE851BC98F30902 /* HostedPreparation.swift */,
+				E6293A512FE94D5200BFC002 /* FairPlayPlayer.swift */,
 				B942D5362EE230BA87F20782 /* CatalogTabs.swift */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
@@ -293,6 +296,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A832D4252EE230BA87F20781 /* HostedSource.swift in Sources */,
 				C271D8122FE851BC98F30901 /* HostedPreparation.swift in Sources */,
+				E6293A512FE94D5200BFC001 /* FairPlayPlayer.swift in Sources */,
 				B942D5362EE230BA87F20781 /* CatalogTabs.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,

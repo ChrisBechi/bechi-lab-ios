@@ -4,6 +4,7 @@ import 'dart:math';
 import 'hosted_source.dart';
 import 'bechi_api.dart';
 import 'source_case.dart';
+import 'sbt_fairplay.dart';
 
 class NativePlayback {
   NativePlayback({
@@ -15,6 +16,7 @@ class NativePlayback {
     this.metadata = const {},
     this.variants = const [],
     this.isLive = false,
+    this.fairplay,
   });
   final String url, name, sourceType;
   final Map<String, String> headers;
@@ -22,6 +24,7 @@ class NativePlayback {
   final Map<String, dynamic> metadata;
   final List<Map<String, dynamic>> variants;
   final bool isLive;
+  final SbtFairPlay? fairplay;
 }
 
 class NativeSourceSession {
@@ -379,7 +382,31 @@ class NativeSourceSession {
       onStatus('Preparando o vídeo na origem…');
       await api.prepareMedia(Uri.parse('${p['url']}'), scope: scope);
     }
-    current = _playback(p);
+    SbtFairPlay? fairplay;
+    if (source.sourceType == 'sbt') {
+      final endpoint = api.mediaUri('${p['url']}'),
+          origin = Uri.parse(api.origin);
+      if (endpoint.scheme != origin.scheme ||
+          endpoint.host != origin.host ||
+          endpoint.port != origin.port ||
+          endpoint.userInfo.isNotEmpty ||
+          endpoint.hasFragment ||
+          endpoint.path != '/api/v1/sbt/session/$_stream' ||
+          endpoint.queryParameters.length != 2 ||
+          !endpoint.queryParameters.keys.every(const {'exp', 'sig'}.contains)) {
+        throw const ApiFailure(
+          'SBT_SESSION',
+          'O servidor não forneceu uma sessão +SBT válida.',
+        );
+      }
+      onStatus('Preparando a reprodução protegida do +SBT…');
+      final configuration = jsonMap(
+        await _request('sbt/session/$_stream?${endpoint.query}'),
+      );
+      fairplay = SbtFairPlay.fromSession(configuration);
+      p = {...p, 'url': fairplay.manifest};
+    }
+    current = _playback(p, fairplay: fairplay);
     _deadline?.cancel();
     if (p['cache_managed'] == true) {
       _cacheLease = _stream;
@@ -400,7 +427,11 @@ class NativeSourceSession {
     return current!;
   }
 
-  NativePlayback _playback(Map<String, dynamic> p, {bool live = false}) {
+  NativePlayback _playback(
+    Map<String, dynamic> p, {
+    bool live = false,
+    SbtFairPlay? fairplay,
+  }) {
     final raw = '${p['url'] ?? ''}';
     final url = raw.isEmpty ? null : api.mediaUri(raw);
     if (url == null ||
@@ -437,6 +468,7 @@ class NativeSourceSession {
           {...v, 'url': api.mediaUri('${v['url']}').toString()},
       ],
       isLive: live,
+      fairplay: fairplay,
     );
   }
 

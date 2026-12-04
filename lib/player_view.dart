@@ -13,6 +13,7 @@ import 'native_engine.dart';
 import 'source_case.dart';
 import 'playback_recovery.dart';
 import 'diagnostics.dart';
+import 'fairplay_player.dart';
 
 String? episodeAction(
   Map<String, dynamic>? data,
@@ -93,6 +94,11 @@ class NativePlayerPageState extends State<NativePlayerPage>
   late final Player player =
       widget.player ??
       Player(
+        platformPlayer:
+            widget.source.sourceType == 'sbt' &&
+                defaultTargetPlatform == TargetPlatform.iOS
+            ? FairPlayPlayer()
+            : null,
         configuration: const PlayerConfiguration(
           bufferSize: 16 * 1024 * 1024,
           logLevel: MPVLogLevel.error,
@@ -473,19 +479,31 @@ class NativePlayerPageState extends State<NativePlayerPage>
       await configureNativeEngine(player);
       if (!mounted || closing || current != revision) return;
       setState(() => status = 'Abrindo o vídeo no player…');
-      await player.open(
-        Media(
-          data.url,
-          httpHeaders: data.headers,
-          start: data.isLive
-              ? null
-              : resumeAt ??
-                    (widget.api.preferences['resume'] == false
-                        ? null
-                        : data.position),
-        ),
-        play: !userPaused,
-      );
+      final start = data.isLive
+          ? null
+          : resumeAt ??
+                (widget.api.preferences['resume'] == false
+                    ? null
+                    : data.position);
+      if (data.fairplay != null) {
+        final native = player.platform;
+        if (native is! FairPlayPlayer) {
+          throw const ApiFailure(
+            'SBT_PLAYER',
+            'Esta fonte +SBT precisa do player protegido compatível com este aparelho.',
+          );
+        }
+        await native.openProtected(
+          data.fairplay!,
+          start: start,
+          play: !userPaused,
+        );
+      } else {
+        await player.open(
+          Media(data.url, httpHeaders: data.headers, start: start),
+          play: !userPaused,
+        );
+      }
       await selectNativeSubtitle(player, SubtitleTrack.no());
       if (!mounted || closing || current != revision) return;
       setState(() {
@@ -1102,28 +1120,34 @@ class NativePlayerPageState extends State<NativePlayerPage>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Video(
-                  key: const Key('native-video'),
-                  controller: controller,
-                  controls: NoVideoControls,
-                  fit: BoxFit.contain,
-                  subtitleViewConfiguration: SubtitleViewConfiguration(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      0,
-                      16,
-                      visible && !live ? 116 : 18,
-                    ),
-                    style: const SubtitleViewConfiguration().style.copyWith(
-                      fontSize:
-                          switch (widget.api.preferences['subtitle_size']) {
-                            'small' => 14,
-                            'large' => 21,
-                            _ => 17,
-                          },
+                if (player.platform is FairPlayPlayer)
+                  FairPlayVideo(
+                    key: const Key('native-video'),
+                    player: player.platform as FairPlayPlayer,
+                  )
+                else
+                  Video(
+                    key: const Key('native-video'),
+                    controller: controller,
+                    controls: NoVideoControls,
+                    fit: BoxFit.contain,
+                    subtitleViewConfiguration: SubtitleViewConfiguration(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        0,
+                        16,
+                        visible && !live ? 116 : 18,
+                      ),
+                      style: const SubtitleViewConfiguration().style.copyWith(
+                        fontSize:
+                            switch (widget.api.preferences['subtitle_size']) {
+                              'small' => 14,
+                              'large' => 21,
+                              _ => 17,
+                            },
+                      ),
                     ),
                   ),
-                ),
                 if (visible)
                   const IgnorePointer(
                     child: DecoratedBox(

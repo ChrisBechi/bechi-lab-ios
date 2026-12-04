@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'bechi_api.dart';
+import 'fairplay_player.dart';
 
 const _audioChannel = MethodChannel('app.bechiflix.native/audio');
 final _audioLeases = <Player, String>{};
@@ -56,7 +57,7 @@ Future<File> _certificates() => _caBundle ??= () async {
 /// default differs from current mpv. These are player options, never JS eval.
 Future<void> configureNativeEngine(Player player) async {
   final native = player.platform;
-  if (native is! NativePlayer) {
+  if (native is! NativePlayer && native is! FairPlayPlayer) {
     throw UnsupportedError('Este aplicativo exige o motor nativo de vídeo.');
   }
   if (Platform.isIOS) {
@@ -82,6 +83,8 @@ Future<void> configureNativeEngine(Player player) async {
       );
     }
   }
+  if (native is FairPlayPlayer) return;
+  native as NativePlayer;
   await native.setProperty('tls-verify', 'yes');
   await native.setProperty('tls-ca-file', (await _certificates()).path);
   await native.setProperty('hls-bitrate', 'max');
