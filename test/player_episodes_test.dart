@@ -32,11 +32,13 @@ class Harness extends StatefulWidget {
     this.scale = 1,
     this.padding = EdgeInsets.zero,
     this.active = '1-1',
+    this.platform,
   });
   final bool controls, enabled;
   final double scale;
   final EdgeInsets padding;
   final String active;
+  final TargetPlatform? platform;
   @override
   State<Harness> createState() => HarnessState();
 }
@@ -48,7 +50,7 @@ class HarnessState extends State<Harness> {
   var mountedVideo = 0, disposedVideo = 0;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    theme: ThemeData.dark(),
+    theme: ThemeData.dark().copyWith(platform: widget.platform),
     home: MediaQuery(
       data: MediaQueryData(
         size: MediaQuery.sizeOf(context),
@@ -134,6 +136,7 @@ Future<HarnessState> mount(
   double scale = 1,
   EdgeInsets padding = EdgeInsets.zero,
   String active = '1-1',
+  TargetPlatform? platform,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -146,6 +149,7 @@ Future<HarnessState> mount(
       scale: scale,
       padding: padding,
       active: active,
+      platform: platform,
     ),
   );
   return key.currentState!;
@@ -348,6 +352,61 @@ void main() {
       expect(state.browser.currentState!.isOpen, isFalse);
     },
   );
+  for (final platform in [
+    TargetPlatform.iOS,
+    TargetPlatform.android,
+    TargetPlatform.macOS,
+  ]) {
+    testWidgets(
+      'season buttons receive taps across their height after a swipe on $platform',
+      (tester) async {
+        final state = await mount(
+          tester,
+          platform: platform,
+          size: const Size(568, 320),
+        );
+        state.browser.currentState!.open();
+        await tester.pumpAndSettle();
+        final seasonsFinder = find.byKey(const Key('episode-seasons'));
+        await tester.timedDrag(
+          seasonsFinder,
+          const Offset(-110, 0),
+          const Duration(milliseconds: 600),
+        );
+        await tester.pump();
+        final controller = tester.widget<ListView>(seasonsFinder).controller!;
+        expect(controller.offset, greaterThan(0));
+        // A scrollbar must neither appear nor claim taps over the season row.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('episode-panel')),
+            matching: find.byType(RawScrollbar),
+          ),
+          findsNothing,
+        );
+        await tester.pumpAndSettle();
+        for (final entry in [(2, .2), (3, .5), (4, .8)]) {
+          final chip = find.byKey(ValueKey('episode-season-${entry.$1}'));
+          await tester.ensureVisible(chip);
+          await tester.pumpAndSettle();
+          final rect = tester
+              .getRect(chip)
+              .intersect(tester.getRect(seasonsFinder));
+          await tester.tapAt(
+            Offset(rect.center.dx, rect.top + rect.height * entry.$2),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey('episode-cards-${entry.$1}')),
+            findsOneWidget,
+          );
+        }
+        expect(state.mountedVideo, 1);
+        expect(state.disposedVideo, 0);
+        expect(state.selected, isEmpty);
+      },
+    );
+  }
   testWidgets(
     'the visible-controls shortcut opens the same browser without a swipe',
     (tester) async {

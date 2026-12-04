@@ -337,58 +337,59 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
       _needsAlignment = false;
       _scrollToCurrent();
     }
-    return MediaQuery(
-      data: media.copyWith(textScaler: scaler),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          padding.left + gutter,
-          padding.top + 8,
-          padding.right,
-          padding.bottom + 8,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            IgnorePointer(
-              ignoring: p < .85,
-              child: Opacity(
-                opacity: headerOpacity,
-                child: SizedBox(
-                  height: headerHeight,
-                  child: Padding(
-                    padding: EdgeInsets.only(right: gutter),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Episódios',
-                            style: TextStyle(
-                              fontSize: headingSize,
-                              fontWeight: FontWeight.w600,
+    return ScrollConfiguration(
+      // Keep swipe scrolling, without an interactive scrollbar covering chips.
+      // Also disable the bars inserted automatically on desktop platforms.
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: MediaQuery(
+        data: media.copyWith(textScaler: scaler),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            padding.left + gutter,
+            padding.top + 8,
+            padding.right,
+            padding.bottom + 8,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IgnorePointer(
+                ignoring: p < .85,
+                child: Opacity(
+                  opacity: headerOpacity,
+                  child: SizedBox(
+                    height: headerHeight,
+                    child: Padding(
+                      padding: EdgeInsets.only(right: gutter),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Episódios',
+                              style: TextStyle(
+                                fontSize: headingSize,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                        IconButton(
-                          key: const Key('episodes-close'),
-                          onPressed: close,
-                          tooltip: 'Fechar episódios',
-                          icon: Icon(Icons.close, size: tiny ? 22 : 26),
-                        ),
-                      ],
+                          IconButton(
+                            key: const Key('episodes-close'),
+                            onPressed: close,
+                            tooltip: 'Fechar episódios',
+                            icon: Icon(Icons.close, size: tiny ? 22 : 26),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            IgnorePointer(
-              ignoring: p < .85,
-              child: Opacity(
-                opacity: headerOpacity,
-                child: SizedBox(
-                  height: seasonHeight,
-                  child: Scrollbar(
-                    controller: _seasons,
-                    scrollbarOrientation: ScrollbarOrientation.bottom,
+              IgnorePointer(
+                ignoring: p < .85,
+                child: Opacity(
+                  opacity: headerOpacity,
+                  child: SizedBox(
+                    height: seasonHeight,
                     child: ListView.separated(
                       key: const Key('episode-seasons'),
                       controller: _seasons,
@@ -433,18 +434,14 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                   ),
                 ),
               ),
-            ),
-            SizedBox(height: tiny ? 8 : 14),
-            SizedBox(
-              height: listHeight,
-              child: season.episodes.isEmpty
-                  ? const Center(
-                      child: Text('Nenhum episódio disponível nesta fonte.'),
-                    )
-                  : Scrollbar(
-                      controller: _episodes,
-                      scrollbarOrientation: ScrollbarOrientation.bottom,
-                      child: ListView.separated(
+              SizedBox(height: tiny ? 8 : 14),
+              SizedBox(
+                height: listHeight,
+                child: season.episodes.isEmpty
+                    ? const Center(
+                        child: Text('Nenhum episódio disponível nesta fonte.'),
+                      )
+                    : ListView.separated(
                         key: ValueKey('episode-cards-${season.number}'),
                         controller: _episodes,
                         scrollDirection: Axis.horizontal,
@@ -563,9 +560,9 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                           );
                         },
                       ),
-                    ),
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );

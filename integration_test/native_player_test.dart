@@ -67,6 +67,27 @@ Future<void> until(
   }
 }
 
+Future<void> showControls(
+  WidgetTester tester,
+  GlobalKey<NativePlayerPageState> key,
+) async {
+  if (key.currentState!.controls) return;
+  final wasPlaying = key.currentState!.player.state.playing;
+  await tester.tap(find.byKey(const Key('native-video')));
+  await until(tester, () => key.currentState!.controls);
+  // A surface tap now toggles playback as well as revealing controls.
+  await until(
+    tester,
+    () => key.currentState!.player.state.playing != wasPlaying,
+  );
+  await key.currentState!.togglePlayback();
+  await until(
+    tester,
+    () => key.currentState!.player.state.playing == wasPlaying,
+  );
+  key.currentState!.scheduleHide();
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
@@ -281,8 +302,9 @@ void main() {
           final audioOutput = await native.getProperty('current-ao');
           expect(audioOutput, simulatorDecoderOnly ? 'null' : isNot('null'));
           stage('pause');
-          await key.currentState!.player.pause();
+          await tester.tap(find.byKey(const Key('native-video')));
           await until(tester, () => !player.state.playing);
+          expect(key.currentState!.controls, isTrue);
           // Native pause and the final queued position event arrive separately.
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 180)),
@@ -312,10 +334,7 @@ void main() {
           await until(tester, () => player.state.playing);
           stage('episode-panel');
           if (source.id == 'codec-mp4') {
-            if (!key.currentState!.controls) {
-              await tester.tap(find.byKey(const Key('native-video')));
-              await tester.pump();
-            }
+            await showControls(tester, key);
             await tester.tap(find.byKey(const Key('player-episodes')));
             await until(
               tester,
@@ -338,8 +357,13 @@ void main() {
             expect(key.currentState, isNotNull);
             expect(find.byKey(const Key('episode-panel')), findsNothing);
             expect(key.currentState!.controls, isTrue);
-            await tester.tap(find.byKey(const Key('native-video')));
-            await tester.pump();
+            // A single tap pauses now. Wait for the normal auto-hide before
+            // exercising the hidden-controls swipe, away from the fixture end.
+            await key.currentState!.seek(Duration.zero);
+            await player.play();
+            key.currentState!.scheduleHide();
+            await until(tester, () => !key.currentState!.controls);
+            await key.currentState!.seek(Duration.zero);
             final size =
                 tester.view.physicalSize / tester.view.devicePixelRatio;
             final before = player.state.position;
@@ -398,10 +422,7 @@ void main() {
             expect(key.currentState!.recovery.attempts, 1);
             outcome['reconnection_preserves_source_and_position'] = true;
           }
-          if (!key.currentState!.controls) {
-            await tester.tap(find.byKey(const Key('native-video')));
-            await tester.pump();
-          }
+          await showControls(tester, key);
           stage('languages');
           await tester.tap(find.byKey(const Key('player-languages')));
           await tester.pump(const Duration(milliseconds: 400));
@@ -467,10 +488,7 @@ void main() {
             'engine': 'native libmpv',
             'first_frame_ms': key.currentState!.firstFrameMs,
           });
-          if (!key.currentState!.controls) {
-            await tester.tap(find.byKey(const Key('native-video')));
-            await tester.pump();
-          }
+          await showControls(tester, key);
           stage('leave');
           await tester.tap(find.byKey(const Key('player-back')));
           await until(tester, () => key.currentState == null);
