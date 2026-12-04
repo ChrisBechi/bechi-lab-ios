@@ -32,6 +32,53 @@ Future<void> captureSwipe(
 
 void main() {
   testWidgets(
+    'video starts centered before any gesture and stays centered after readiness and resize',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var ready = false;
+      late StateSetter update;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              return PlayerTouchSurface(
+                onTap: () {},
+                onNextEpisode: () async {},
+                nextEpisodePreview: const ColoredBox(color: Colors.blue),
+                child: ColoredBox(
+                  key: const Key('opening-video'),
+                  color: ready ? Colors.green : Colors.black,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      void expectCentered([Size expectedSize = const Size(800, 600)]) {
+        final transform = tester.widget<Transform>(
+          find.byKey(const Key('episode-outgoing-video')),
+        );
+        expect(transform.transform.storage[12], 0);
+        expect(transform.transform.storage[13], 0);
+        expect(find.byKey(const Key('episode-incoming-preview')), findsNothing);
+        expect(
+          tester.getRect(find.byKey(const Key('opening-video'))),
+          Offset.zero & expectedSize,
+        );
+      }
+
+      expectCentered();
+      update(() => ready = true);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expectCentered();
+      await tester.binding.setSurfaceSize(const Size(568, 320));
+      await tester.pump();
+      expectCentered(const Size(568, 320));
+    },
+  );
+  testWidgets(
     'episode transition follows the finger, rolls back and keeps the video mounted',
     (tester) async {
       var mountedVideo = 0, disposedVideo = 0, navigated = 0;

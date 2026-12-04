@@ -39,6 +39,7 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface>
     with SingleTickerProviderStateMixin {
   late final _slide = AnimationController(
     vsync: this,
+    value: 0,
     lowerBound: -1,
     upperBound: 1,
     duration: const Duration(milliseconds: 260),
