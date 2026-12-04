@@ -170,8 +170,16 @@ void main() {
       final back = tester.widget<Transform>(
         find.byKey(const Key('episode-incoming-preview')),
       );
-      expect(front.transform.storage[12], closeTo(-170, 1));
-      expect(back.transform.storage[12], closeTo(432, 1));
+      expect(front.transform.storage[12], closeTo(-200, 1));
+      expect(back.transform.storage[12], 0);
+      expect(back.transform.storage[13], 12);
+      expect(
+        tester
+            .widget<Transform>(find.byKey(const Key('episode-preview-depth')))
+            .transform
+            .storage[0],
+        closeTo(.5, .001),
+      );
       expect(
         tester
             .widget<Stack>(find.byKey(const Key('episode-swipe-layers')))
@@ -186,6 +194,20 @@ void main() {
       await tester.pump();
       expect(
         tester
+            .widget<Transform>(find.byKey(const Key('episode-preview-depth')))
+            .transform
+            .storage[0],
+        inExclusiveRange(.83, .9),
+      );
+      expect(
+        tester
+            .widget<Transform>(find.byKey(const Key('episode-outgoing-video')))
+            .transform
+            .storage[12],
+        lessThan(-500),
+      );
+      expect(
+        tester
             .widget<Stack>(find.byKey(const Key('episode-swipe-layers')))
             .children
             .last
@@ -194,6 +216,13 @@ void main() {
       );
       await gesture.moveBy(const Offset(200, 0));
       await tester.pump();
+      expect(
+        tester
+            .widget<Transform>(find.byKey(const Key('episode-preview-depth')))
+            .transform
+            .storage[0],
+        closeTo(.5, .001),
+      );
       expect(
         tester
             .widget<Stack>(find.byKey(const Key('episode-swipe-layers')))
@@ -227,6 +256,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
       expect(navigated, 1);
+      expect(
+        tester
+            .widget<Transform>(find.byKey(const Key('episode-outgoing-video')))
+            .transform
+            .storage[12],
+        -800,
+      );
+      expect(
+        tester
+            .widget<Transform>(find.byKey(const Key('episode-preview-depth')))
+            .transform
+            .storage[0],
+        1,
+      );
       expect(
         tester
             .widget<Transform>(

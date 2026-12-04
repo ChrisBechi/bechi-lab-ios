@@ -221,10 +221,25 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface>
                     child: widget.child,
                     builder: (context, child) {
                       final fraction = _slide.value, progress = fraction.abs();
+                      // Reveal the centered rear card first. Only after that
+                      // reveal does it lift towards the viewer and take over.
+                      final lift = Curves.easeOutCubic.transform(
+                        ((progress - .25) / .75).clamp(0.0, 1.0),
+                      );
+                      final outgoingProgress = progress <= .4
+                          ? progress
+                          : .4 +
+                                .6 *
+                                    Curves.easeOutCubic.transform(
+                                      ((progress - .4) / .6).clamp(0.0, 1.0),
+                                    );
                       final layers = <Widget>[
                         Transform.translate(
                           key: const Key('episode-outgoing-video'),
-                          offset: Offset(fraction * box.maxWidth * .85, 0),
+                          offset: Offset(
+                            fraction.sign * outgoingProgress * box.maxWidth,
+                            0,
+                          ),
                           child: child,
                         ),
                         if (progress > 0 && _incomingPreview != null)
@@ -239,30 +254,31 @@ class _PlayerTouchSurfaceState extends State<PlayerTouchSurface>
                                     : const Duration(milliseconds: 150),
                                 child: Transform.translate(
                                   key: const Key('episode-incoming-preview'),
-                                  offset: Offset(
-                                    (fraction < 0 ? 1 : -1) *
-                                        box.maxWidth *
-                                        .72 *
-                                        (1 - progress),
-                                    0,
-                                  ),
+                                  offset: Offset(0, 12 * (1 - lift)),
                                   child: Transform.scale(
-                                    scale: .86 + .14 * progress,
-                                    child: Opacity(
-                                      opacity: (progress * 2).clamp(0, 1),
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          _incomingPreview!,
-                                          if (_awaitingEpisode &&
-                                              widget
-                                                  .showTransitionLoadingIndicator)
-                                            const Center(
-                                              child:
-                                                  CircularProgressIndicator(),
+                                    key: const Key('episode-preview-depth'),
+                                    scale: .5 + .5 * lift,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        _incomingPreview!,
+                                        Positioned.fill(
+                                          child: ColoredBox(
+                                            key: const Key(
+                                              'episode-preview-shade',
                                             ),
-                                        ],
-                                      ),
+                                            color: Colors.black.withValues(
+                                              alpha: .28 * (1 - lift),
+                                            ),
+                                          ),
+                                        ),
+                                        if (_awaitingEpisode &&
+                                            widget
+                                                .showTransitionLoadingIndicator)
+                                          const Center(
+                                            child: CircularProgressIndicator(),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),
