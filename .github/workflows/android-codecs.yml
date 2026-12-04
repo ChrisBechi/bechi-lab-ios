@@ -68,7 +68,7 @@ jobs:
           printf '%s' "$BECHI_ANDROID_KEYSTORE" | base64 --decode > "$BECHI_ANDROID_KEYSTORE_PATH"
           trap 'rm -f "$BECHI_ANDROID_KEYSTORE_PATH"' EXIT
           flutter build apk --release --target lib/main.dart --target-platform android-arm64 --split-per-abi
-          (cd android && ./gradlew :app:testReleaseUnitTest --no-daemon)
+          (cd android && ./gradlew :app:testReleaseUnitTest --no-daemon -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false)
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Bechi-Native-Android-0.2.0.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
