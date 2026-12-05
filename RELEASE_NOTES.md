@@ -1,3 +1,7 @@
+Build 46 · Restaura a navegação das capas.
+
+Remove a expansão por gesto, foco e passagem do cursor introduzida na build 45. Um toque na capa volta a abrir os detalhes diretamente. As capas expansivas continuam cadastradas como artes dos títulos para uso nas fileiras da página inicial, sem alterar a navegação do aplicativo.
+
 Build 36 · Novo login com mosaico do catálogo.
 
 Formulário centralizado na horizontal e na vertical, sem header nem caixa externa pesada. O fundo ocupa a página inteira com capas inclinadas do Bechi Flix e um filtro azul que mantém o formulário legível. A logo preserva o brilho e a transparência.
