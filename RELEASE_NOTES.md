@@ -1,11 +1,11 @@
-Build 36 · Novo login com mosaico do catálogo.
+Build 45 · Capas expansivas do Google Drive.
 
-Formulário centralizado na horizontal e na vertical, sem header nem caixa externa pesada. O fundo ocupa a página inteira com capas inclinadas do Bechi Flix e um filtro azul que mantém o formulário legível. A logo preserva o brilho e a transparência.
+As fileiras e grades do catálogo passam a usar a arte panorâmica já publicada para os títulos do Google Drive. O card fechado mostra o centro da mesma imagem; ao expandir, as laterais aparecem sem trocar a arte nem mudar a altura.
 
-O app inclui 16 capas do catálogo em WebP, com aproximadamente 230 KB no total, para mostrar o mosaico sem depender da rede. Depois de entrar e assistir, a próxima tela de login prioriza capas dos títulos vistos e semelhantes. Somente nome, identificador e arte pública são guardados no armazenamento do aparelho, separados por servidor; senha, conta e progresso não fazem parte desse cache.
+No celular ou tablet, mantenha a capa pressionada para visualizar a expansão e solte para recolher. Um toque continua abrindo os detalhes. Mouse e foco do teclado também permitem a expansão. Nas grades, a prévia fica sobre os cards vizinhos, preservando a organização e a posição da rolagem.
 
-Preserva escolha Online/Local, olho na senha, preenchimento automático, envio pelo teclado, indicação de carregamento e mensagens de erro. O formulário continua acessível com teclado aberto e texto ampliado em celular e tablet. O botão usa a aparência Cupertino no iOS e Material no Android.
+Mantém as artes atuais, a identificação IMDB, as fontes de reprodução, o player e os modos Local e Online. Cards sem arte expansiva e as fileiras de ranking e de continuar assistindo preservam a apresentação anterior. A animação respeita a configuração de redução de movimento e inclui uma ação de acessibilidade.
 
-Validação: 119 testes Flutter passaram, incluindo layouts de 320, 390 e 820 pontos, centralização, teclado, autenticação, cache isolado por servidor e falha de imagens. A atualização contém o painel de episódios da build 35, já confirmado no iPhone pelo usuário e aprovado no teste integrado corrigido do simulador.
+Validação local: 167 testes Flutter passaram, incluindo interação, navegação, posições da grade, altura constante, descarte da prévia, redução de movimento e abertura por teclado. Código e testes passaram na análise estática. Conferência visual realizada com imagens reais do catálogo; teste em aparelhos físicos ainda necessário.
 
-IPA ARM64 sem assinatura para reassinar no SideStore. APK ARM64 de teste; uma assinatura diferente da instalação anterior exige desinstalar a cópia antiga, apagando login e dados locais no Android.
+IPA ARM64 para reassinar no SideStore. APK ARM64 com a assinatura persistente do Bechi Flix.

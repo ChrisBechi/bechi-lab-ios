@@ -18,6 +18,7 @@ import 'native_source.dart';
 import 'torrent_preparation.dart';
 import 'server_connection.dart';
 import 'imdb_rating.dart';
+import 'expansive_cover.dart';
 part 'title_details.dart';
 part 'live_guide.dart';
 part 'live_categories.dart';
@@ -777,7 +778,12 @@ class _FeedState extends State<Feed> {
     );
   }
 
-  Widget poster(Item t, {bool resume = false, bool grid = false}) => Semantics(
+  Widget poster(
+    Item t, {
+    bool resume = false,
+    bool grid = false,
+    String? artwork,
+  }) => Semantics(
     button: true,
     label: t['name'],
     child: GestureDetector(
@@ -793,7 +799,8 @@ class _FeedState extends State<Feed> {
                   fit: StackFit.expand,
                   children: [
                     Art(
-                      (resume
+                      artwork ??
+                          (resume
                               ? t['resume_image']
                               : t['poster'] ??
                                     jsonMap(t['ranking'])['artwork']) ??
@@ -983,14 +990,21 @@ class _FeedState extends State<Feed> {
                           )
                         : jsonMap(rows[i]['ranking'])['position'] is num
                         ? rankedPoster(rows[i], layout.coverWidth)
-                        : SizedBox(
-                            width: rail['id'] == 'continue'
-                                ? layout.previewWidth
-                                : layout.coverWidth,
-                            child: poster(
-                              rows[i],
-                              resume: rail['id'] == 'continue',
+                        : rail['id'] == 'continue'
+                        ? SizedBox(
+                            width: layout.previewWidth,
+                            child: poster(rows[i], resume: true),
+                          )
+                        : ExpansiveCover(
+                            key: ValueKey(
+                              'cover-${rail['id']}-${rows[i]['id']}',
                             ),
+                            width: layout.coverWidth,
+                            artworkHeight: layout.coverWidth * 1.5,
+                            artwork: expansiveArtwork(rows[i]),
+                            onActivate: () => open(rows[i]),
+                            builder: (artwork) =>
+                                poster(rows[i], artwork: artwork),
                           ),
                   ),
                 ),
@@ -1075,7 +1089,21 @@ class _FeedState extends State<Feed> {
                 mainAxisSpacing: 9,
               ),
               itemCount: items.length,
-              itemBuilder: (_, i) => poster(items[i], grid: true),
+              itemBuilder: (_, i) {
+                final width =
+                    (layout.width - 2 * spacing - 9 * (layout.columns - 1)) /
+                    layout.columns;
+                return ExpansiveCover(
+                  key: ValueKey('grid-cover-${items[i]['id']}'),
+                  width: width,
+                  artworkHeight: width * 1.5,
+                  artwork: expansiveArtwork(items[i]),
+                  overlay: true,
+                  onActivate: () => open(items[i]),
+                  builder: (artwork) =>
+                      poster(items[i], grid: true, artwork: artwork),
+                );
+              },
             ),
           ),
           if (cursor != null)
