@@ -3,7 +3,7 @@ import json,os,pathlib,re,signal,subprocess,sys,time
 
 providers='--providers' in sys.argv
 group=os.environ.get('BECHI_PROVIDER_GROUP')
-transport=providers and group=='c7-transport'
+transport=providers and group in ('c7-transport','muquiranas')
 folder=pathlib.Path('native-diagnostics/providers' if providers else 'native-diagnostics/codecs');folder.mkdir(parents=True,exist_ok=True)
 target='c7_transport_test.dart' if transport else 'provider_flow_test.dart' if providers else 'native_player_test.dart'
 if providers and group=='rede-preview':target='live_guide_test.dart'
@@ -12,6 +12,7 @@ if not providers:command.append('--verbose')
 hosted_cases = ('rede-live','rede-live-sportv-embed','rede-live-premiere-embed','rede-live-premiere-alternative') if providers and group=='rede-live' else ('rede-vod',) if providers and group=='rede-vod' else ('c7',) if providers and group in ('c7','c7-transport') else ('superflix-telefonistas', 'superflix-sereias', 'c7') if providers and group == 'hosted' else ()
 if providers and group=='rede-live-premiere':hosted_cases=('rede-live-premiere-alternative',)
 if providers and group=='rede-preview':hosted_cases=('preview-sportv','preview-premiere')
+if providers and group=='muquiranas':hosted_cases=('muquiranas-bora','muquiranas-superflix')
 if hosted_cases:
     command.append('--dart-define=BECHI_PROVIDER_CASES=' + '|'.join(hosted_cases))
 if providers and not transport:

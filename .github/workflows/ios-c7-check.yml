@@ -5,7 +5,7 @@ on:
       provider:
         type: choice
         default: c7
-        options: [c7, rede-vod, rede-live, rede-live-premiere, rede-preview]
+        options: [c7, rede-vod, rede-live, rede-live-premiere, rede-preview, muquiranas]
       runner:
         type: choice
         default: macos-15
@@ -50,8 +50,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Build the provider test before booting Simulator
         env:
-          TARGET: ${{ inputs.provider == 'rede-preview' && 'live_guide_test.dart' || 'provider_flow_test.dart' }}
-          CASES: ${{ inputs.provider == 'rede-preview' && 'preview-sportv|preview-premiere' || inputs.provider }}
+          TARGET: ${{ inputs.provider == 'muquiranas' && 'c7_transport_test.dart' || inputs.provider == 'rede-preview' && 'live_guide_test.dart' || 'provider_flow_test.dart' }}
+          CASES: ${{ inputs.provider == 'muquiranas' && 'muquiranas-bora|muquiranas-superflix' || inputs.provider == 'rede-preview' && 'preview-sportv|preview-premiere' || inputs.provider }}
         run: flutter build ios --simulator --debug --target "integration_test/$TARGET" --dart-define=BECHI_SIMULATOR_DECODER_ONLY=true --dart-define="BECHI_PROVIDER_CASES=$CASES"
       - name: Boot isolated iPhone simulator
         timeout-minutes: 7
@@ -71,10 +71,17 @@ jobs:
                   subprocess.run(['xcrun','simctl','shutdown',device],check=False,timeout=30)
           PY
       - name: Verify native opening, pause, seek, menus and next episode
+        if: inputs.provider != 'muquiranas'
         timeout-minutes: 18
         env:
           BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
           BECHI_PROVIDER_GROUP: ${{ inputs.provider }}
+        run: python3 ci/native_test.py --providers
+      - name: Verify both Muquiranas sources without a user session
+        if: inputs.provider == 'muquiranas'
+        timeout-minutes: 20
+        env:
+          BECHI_PROVIDER_GROUP: muquiranas
         run: python3 ci/native_test.py --providers
       - uses: actions/upload-artifact@v4
         if: always()

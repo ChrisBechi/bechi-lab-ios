@@ -13,14 +13,51 @@ import 'native_player_test.dart' show until, prepareDiagnosticPlayer;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  const cases = String.fromEnvironment('BECHI_PROVIDER_CASES');
+  if (cases == 'muquiranas-bora|muquiranas-superflix') {
+    const title = 'Muquiranas';
+    verifyTransport(
+      'muquiranas-bora',
+      const SourceCase(
+        'hosted_video',
+        'BoraFlix · Dublado',
+        title,
+        'hosted_video',
+        slug: 'muquiranas',
+        season: 2,
+      ),
+      'https://abyssplayer.com/o2vvs_yYk',
+    );
+    verifyTransport(
+      'muquiranas-superflix',
+      const SourceCase(
+        'superflix-catalog',
+        'SuperFlix · Dublado',
+        title,
+        'hosted_video',
+        slug: 'muquiranas',
+        season: 2,
+      ),
+      'https://superflixapi.boats/serie/59271/2/1',
+    );
+    return;
+  }
+  verifyTransport(
+    'c7',
+    sourceCases.firstWhere((s) => s.id == 'c7'),
+    'https://abyssplayer.com/iwBlab3Rj',
+  );
+}
+
+void verifyTransport(String keyName, SourceCase source, String url) {
   testWidgets(
-    'Berlim C7: cold provider transport in the native player',
+    '${source.example} $keyName cold provider transport in the native player',
     (tester) async {
       const titleId = '40fbc9ee-a128-40cd-8838-b7214c395700';
       const streamId = '40fbc9ee-a128-40cd-8838-b7214c395701';
       final api = BechiApi(
         transport: (method, path, body, scope) async {
-          if (path == 'titles/berlim') {
+          if (path == 'titles/${source.slug}') {
             return {
               'data': {'id': titleId, 'kind': 'series'},
             };
@@ -29,16 +66,19 @@ void main() {
             return {
               'data': [
                 {
-                  'season_number': 1,
+                  'season_number': source.season,
                   'episodes': [
                     {
                       'id': 'episode-1',
-                      'episode_number': 1,
+                      'episode_number': source.episode,
                       'name': 'Episódio 1',
                       'streams': [
                         {
                           'id': streamId,
-                          'name': 'C7 · Dublado',
+                          'name': source.name,
+                          'superflix_browser': source.id.startsWith(
+                            'superflix-',
+                          ),
                           'source_type': 'hosted_video',
                           'available': true,
                         },
@@ -52,10 +92,10 @@ void main() {
           if (path.startsWith('playback/')) {
             return {
               'data': {
-                'url': 'https://abyssplayer.com/iwBlab3Rj',
-                'title_name': 'Berlim',
-                'episode_number': 1,
-                'season_number': 1,
+                'url': url,
+                'title_name': source.example,
+                'episode_number': source.episode,
+                'season_number': source.season,
               },
             };
           }
@@ -66,7 +106,7 @@ void main() {
       final player = Player();
       final key = GlobalKey<NativePlayerPageState>();
       final outcome = <String, dynamic>{
-        'source': 'c7',
+        'source': keyName,
         'scope': 'real provider transport with catalog metadata fixture',
         'passed': false,
         'stage': 'prepare',
@@ -84,18 +124,18 @@ void main() {
                       builder: (_) => NativePlayerPage(
                         key: key,
                         api: api,
-                        source: sourceCases.firstWhere((s) => s.id == 'c7'),
+                        source: source,
                         player: player,
                       ),
                     ),
                   ),
-                  child: const Text('Abrir C7'),
+                  child: const Text('Abrir vídeo'),
                 ),
               ),
             ),
           ),
         );
-        await tester.tap(find.text('Abrir C7'));
+        await tester.tap(find.text('Abrir vídeo'));
         await tester.pump();
         owned = key.currentState != null;
         await until(
