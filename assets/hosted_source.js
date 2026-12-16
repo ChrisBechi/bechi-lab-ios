@@ -7,6 +7,7 @@
   const providerAddresses = new Map();
   const providerResources = new Map();
   let loaderReported = false;
+  let videoSelection, protectedPage = false;
   let target = window.__bechiHostedTarget, busy = false, prepared = '', sent = '', human = false, failed = false, announced = false;
   const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   function post(type, extra = {}) {
@@ -36,12 +37,54 @@
     human = true; post('human');
   });
   function protect() {
-    if (!rootPage() && !playerPage()) return;
+    if (protectedPage || !rootPage() && !playerPage()) return;
+    protectedPage = true;
     window.open = () => null;
     document.addEventListener('click', event => {
       const a = event.target?.closest?.('a[target="_blank"]');
       if (a) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, true);
+  }
+  // C7 can mount Video.js instead of JW. Only use the active tech in the
+  // selected episode's frame. The title can say 1080p while it starts at 360p.
+  function c7VideoSource() {
+    const video = document.querySelector('.video-js[id] video.vjs-tech');
+    const root = video?.closest('.video-js');
+    const player = root && window.videojs?.getPlayer?.(root.id);
+    const source = player?.currentSource?.();
+    if (source?.type !== 'video/mp4' || !allowedMedia(source.src)) return;
+    const url = new URL(source.src, location.origin + location.pathname);
+    if (url.href !== (video.currentSrc || video.src)) return;
+    protect();
+    video.muted = true;
+    if (!video.paused) video.pause();
+    if (videoSelection?.root !== root) videoSelection = {root, polls: 0};
+    const state = videoSelection;
+    const settings = root.querySelector('button.vjs-settings-button');
+    if (!human && settings && !settings.disabled && !state.opened && settings.getAttribute('aria-expanded') !== 'true') {
+      state.opened = true;
+      settings.click();
+    }
+    const levels = [...root.querySelectorAll('.vjs-settings-chips button.vjs-settings-chip')]
+      .filter(b => !b.disabled && /^\d{3,4}p$/i.test(b.textContent.trim()))
+      .sort((a, b) => parseInt(b.textContent, 10) - parseInt(a.textContent, 10));
+    const selected = levels.find(b => b.classList.contains('is-selected'));
+    // The menu mounts asynchronously. Request one resolution once and let
+    // the tech switch sources before handing the file to the native player.
+    if (!human && !state.previous && state.polls++ < 4) {
+      if (!levels.length) return;
+      if (levels[0] !== selected) {
+        state.previous = url.href;
+        state.polls = 0;
+        levels[0].click();
+        return;
+      }
+    }
+    const switching = state.previous === url.href;
+    if (switching && state.polls++ < 8) return;
+    if (state.opened && settings?.getAttribute('aria-expanded') === 'true') settings.click();
+    const height = video.videoHeight || (!switching && selected ? parseInt(selected.textContent, 10) : 0);
+    return {file: source.src, type: 'mp4', label: height ? height + 'p' : 'Automática'};
   }
   async function principal(page) {
     const movie = page.movie, id = movie ? window.CURRENT_EPISODE?.ID || (typeof INITIAL_CONTENT_ID === 'number' ? INITIAL_CONTENT_ID : undefined) : window.ALL_EPISODES?.[page.season]?.find(e => Number(e.epi_num) === page.episode)?.ID;
@@ -98,13 +141,12 @@
     }
     if (!playerPage() || sent === target.epoch || failed) return;
     const box = document.querySelector('.jwplayer[id]'), p = box && typeof window.jwplayer === 'function' && window.jwplayer(box.id);
-    if (!p) return;
-    const config = p.getConfig?.() || {}, item = p.getPlaylistItem?.() || {}, name = config.title || document.title;
+    if (!p && target.kind !== 'c7') return;
+    const config = p?.getConfig?.() || {}, item = p?.getPlaylistItem?.() || {}, name = config.title || document.title;
     const identity = /(\d+)\s*x\s*(\d+)/i.exec(name);
     const matches = bysePage() || (target.kind === 'c7' ? typeof document.title === 'string' && document.title.length < 512 && /\.(?:mp4|mkv|avi|mov|webm)\s*$/i.test(document.title) : normalize(name).includes(normalize(target.expectedTitle)) && (target.movie || identity && Number(identity[1]) === target.season && Number(identity[2]) === target.episode));
     if (!matches) return;
     const rows = (item.sources?.length ? item.sources : item.file ? [{file: item.file, type: 'hls'}] : config.sources || []).filter(v => allowedMedia(v.file));
-    if (!rows.length) return;
     if (target.kind === 'c7') {
       // The official worker delivers the media bytes. A source URL alone is
       // not ready for native range reads until that worker controls this page.
@@ -112,10 +154,15 @@
       if (!loaderReported) { loaderReported = true; post('loader', {supported: !!worker, controlled: !!worker?.controller}); }
       if (!worker) { failed = true; post('failure', {code: 'SOURCE_LOADER'}); return; }
       if (!worker.controller) return;
+      if (!rows.length) {
+        const active = c7VideoSource();
+        if (active) rows.push(active);
+      }
     }
-    protect(); p.pause?.(true); p.setMute?.(true);
+    if (!rows.length) return;
+    protect(); p?.pause?.(true); p?.setMute?.(true);
     // Use the provider's public ad API. No episode seeking or forged ad grant.
-    if (typeof p.skipAdBreak === 'function') setTimeout(() => { try { p.skipAdBreak(); } catch {} }, 0);
+    if (typeof p?.skipAdBreak === 'function') setTimeout(() => { try { p.skipAdBreak(); } catch {} }, 0);
     const variants = rows.map((v,index) => {
       // Provider-only fragment metadata stays in this document. The native
       // transport sees an address; reads retain the provider's original input.
@@ -127,7 +174,7 @@
     }).sort((a, b) => b.height - a.height);
     sent = target.epoch; post('ready', {url: variants[0].url, variants, title: name, format: target.kind === 'c7' || variants[0].type === 'mp4' ? 'mp4' : 'hls'});
   }
-  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; loaderReported = false; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
+  window.__bechiConfigureHosted = next => { target = window.__bechiHostedTarget = next; prepared = sent = ''; loaderReported = false; videoSelection = undefined; providerAddresses.clear(); providerResources.clear(); busy = false; human = false; failed = false; void inspect(); };
   window.__bechiReadHosted = async (url, range, binary = false, resource = null) => {
     if (!playerPage() || !allowedMedia(url) || sent !== target.epoch || range && !/^bytes=\d+-\d*$/.test(range)) throw Error('SOURCE_READ_CONTEXT');
     if (resource != null && (!/^media-[0-9]{1,2}$/.test(resource) || !providerResources.has(resource))) throw Error('SOURCE_READ_CONTEXT');

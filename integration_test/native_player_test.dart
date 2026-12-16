@@ -6,12 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
+import 'package:bechi_player_prototype/catalog.dart'
+    show CatalogHome, CatalogHighlights, TitleDetails;
 import 'package:bechi_player_prototype/player_view.dart';
 import 'package:bechi_player_prototype/native_source.dart';
 import 'package:bechi_player_prototype/ios_catalog_tabs.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'package:bechi_player_prototype/native_engine.dart'
     show selectNativeSubtitle;
+import '../test/catalog_navigation_test.dart' show CatalogApi;
 
 // The official libmpv 0.6.0 simulator slice has no AudioUnit driver. Exercise
 // actual decoding through a virtual sink only in CI, never in device builds.
@@ -86,6 +89,43 @@ void main() {
   final diagnosticRunId = DateTime.now().microsecondsSinceEpoch.toString();
   debugPrint('NATIVE_CODEC_BEGIN $diagnosticRunId');
   if (Platform.isIOS && simulatorDecoderOnly) {
+    testWidgets('iPhone shows IMDb in highlights, posters and details', (
+      tester,
+    ) async {
+      final api = CatalogApi();
+      addTearDown(api.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: CatalogHome(api: api, onLogout: () async {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(CatalogHighlights),
+          matching: find.text('7,1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(of: find.text('7,8'), matching: find.byType(ClipRRect)),
+        findsWidgets,
+      );
+      await tester.ensureVisible(find.text('Uma série'));
+      await tester.tap(find.text('Uma série'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(TitleDetails),
+          matching: find.text('7,1'),
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      debugPrint('NATIVE_IMDB_OK highlights posters details');
+    });
     testWidgets(
       'iOS 26 mounts, synchronizes and removes the UIKit tab controller',
       (tester) async {

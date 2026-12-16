@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
 const script=await readFile(new URL('../assets/hosted_source.js',import.meta.url),'utf8');
-function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,byseGate=false,movie=false,title,readFetch,workerSupported=true,workerControlled=true}={}){
+function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,byseGate=false,movie=false,title,readFetch,workerSupported=true,workerControlled=true,setup}={}){
  const messages=[],opens=[],requests=[],clicks=[],handlers=new Map();let played=false, poll;
  const target={kind,movie,epoch:'own-test-epoch',root:movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992',url:kind==='byse'?'https://bysebuho.com/e/pftg79z46k7x':kind==='c7'?'https://abyssplayer.com/iwBlab3Rj':movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992/1/1',expectedTitle:'Sereias',season:1,episode:1};
  const document={title:title??(kind==='c7'?'Berlim T01_EP-01_Dublado_1080p.mp4':'Sereias'),querySelector(selector){if(byseGate&&selector==='.captcha-gate__intro')return{getClientRects:()=>[{}],click:()=>clicks.push(true)};if(selector==='.jwplayer[id]'&&!byseGate&&(kind==='c7'||host!=='superflixapi.boats'))return{id:'video'};if(checkbox&&selector.includes('checkbox'))return{getClientRects:()=>[{}],click:()=>clicks.push(true)};return null;},querySelectorAll:()=>[],addEventListener:()=>{}};
@@ -15,6 +15,7 @@ function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',pr
  if(movie)window.CURRENT_EPISODE={ID:456};
  const navigator=workerSupported?{serviceWorker:{controller:workerControlled?{}:null}}:{};
  const context={window,document,navigator,location:{hostname:host,origin:'https://'+host,pathname:path},crypto:webcrypto,URL,URLSearchParams,AbortSignal,AbortController,Uint8Array,btoa,clearTimeout,setInterval:fn=>{poll=fn;return 1;},setTimeout:(fn,ms)=>ms===0?setTimeout(fn,0):setTimeout(fn,Math.min(ms,100)),fetch:async(url,options)=>{requests.push({url,options});if(readFetch&&url!=='/player/source')return readFetch(url,options,{played});return Response.json({data:{video_url:principal,fireplayer_ad_control:{normal:true}}});}};
+ setup?.(window, document);
  vm.runInNewContext(script,context);return{messages,opens,requests,clicks,window,navigator,poll:()=>poll(),message:value=>handlers.get('message')?.(value)};
 }
 test('SuperFlix selects principal with the real page APIs without opening a chooser',async()=>{
@@ -29,6 +30,74 @@ test('source rejection preserves failure instead of opening an unapproved player
 });
 test('C7 exports media metadata for native playback',async()=>{
  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj'});await new Promise(resolve=>setTimeout(resolve,20));const ready=r.messages.find(m=>m.type==='ready');assert.equal(ready.format,'mp4');assert.equal(ready.variants[0].height,1080);
+});
+
+function videoJsFrame({file='https://media.example/active.mp4#360',type='video/mp4',menu=true,...options}={}) {
+  let expanded=false, selected='360p';
+  const changes=[];
+  const levels=['360p','1080p','720p','1.5x'].map(textContent=>({
+    textContent, classList:{contains:name=>name==='is-selected' && selected===textContent},
+    click(){changes.push(textContent);selected=textContent;}
+  }));
+  const settings={getAttribute:()=>String(expanded),click(){expanded=!expanded;}};
+  const root={
+    id:'videojs',
+    querySelector:selector=>menu&&selector==='button.vjs-settings-button'?settings:null,
+    querySelectorAll:selector=>expanded&&selector.includes('button.vjs-settings-chip')?levels:[]
+  };
+  const source={src:file,type};
+  const video={
+    muted:false,paused:false,pause(){this.paused=true;},closest:()=>root,
+    videoHeight:360,currentSrc:file
+  };
+  const r=run({kind:'c7',host:'abyssplayer.com',path:'/iwBlab3Rj',...options,setup(window,document){
+    delete window.jwplayer;
+    document.querySelector=s=>s==='.video-js[id] video.vjs-tech'?video:null;
+    window.videojs={getPlayer:id=>id===root.id?{currentSource:()=>source}:null};
+  }});
+  return {...r,changes,source,video,ready:()=>r.messages.filter(m=>m.type==='ready')};
+}
+
+test('C7 Video.js waits for the active Full HD tech, keeping the original fragment in its own frame',async()=>{
+  const r=videoJsFrame({workerControlled:false});
+  assert.deepEqual(r.changes,[]);
+  r.navigator.serviceWorker.controller={};
+  r.poll();r.poll();
+  assert.deepEqual(r.changes,['1080p']);
+  assert.equal(r.ready().length,0);
+  // The provider may change only the fragment. A selected option is not yet a loaded tech.
+  r.source.src='https://media.example/active.mp4#1080';
+  r.poll();assert.equal(r.ready().length,0);
+  r.video.currentSrc=r.source.src;r.video.videoHeight=1080;
+  r.poll();r.poll();
+  assert.equal(r.ready().length,1);
+  const [ready]=r.ready();
+  assert.equal(ready.format,'mp4');assert.equal(ready.variants[0].height,1080);
+  assert.equal(ready.url,'https://media.example/active.mp4');
+  assert.equal(r.video.muted,true);assert.equal(r.video.paused,true);
+  assert.equal(r.opens.length,0);assert.equal(r.requests.length,0);
+  await r.window.__bechiReadHosted(ready.url,'bytes=0-4095',false,ready.variants[0].resource);
+  assert.equal(r.requests[0].url,r.source.src);
+  assert.equal(r.requests[0].options.headers.Range,'bytes=0-4095');
+});
+
+test('C7 Video.js uses actual resolution if the menu or quality change never becomes available',()=>{
+  for(const menu of [false,true]){
+    const r=videoJsFrame({menu});
+    for(let i=0;i<15;i++)r.poll();
+    assert.equal(r.ready().length,1);
+    assert.equal(r.ready()[0].variants[0].height,360);
+    assert.deepEqual(r.changes,menu?['1080p']:[]);
+  }
+});
+
+test('C7 Video.js rejects a different episode frame, untrusted schemes and non-MP4 elements',()=>{
+  for(const options of [{path:'/otherEpisode'},{host:'other.example'},{title:'Not found'},{file:'blob:https://media.example/own'},{file:'http://media.example/own.mp4'},{type:'text/html'},{workerSupported:false}]){
+    const r=videoJsFrame(options);
+    for(let i=0;i<15;i++)r.poll();
+    assert.equal(r.ready().length,0);assert.deepEqual(r.changes,[]);
+    assert.equal(r.requests.length,0);
+  }
 });
 
 test('Byse exports the official player media only for the selected file, including its current embed domain',async()=>{

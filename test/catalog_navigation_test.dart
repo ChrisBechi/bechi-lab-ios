@@ -11,6 +11,7 @@ class CatalogApi extends BechiApi {
     'slug': 'serie',
     'name': 'Uma série',
     'kind': 'series',
+    'imdb_rating': '7.1',
   };
   bool saved = false;
   @override
@@ -170,6 +171,13 @@ void main() {
         closeTo(config.$2.width / 2, .1),
       );
       expect(find.text('Em alta na Netflix'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CatalogHighlights),
+          matching: find.text('7,1'),
+        ),
+        findsOneWidget,
+      );
       final home = find.text('Início');
       final series = find.text('Séries');
       expect(tester.getCenter(series).dx, lessThan(tester.getCenter(home).dx));
@@ -205,6 +213,13 @@ void main() {
       await tester.tap(find.text('Uma série'));
       await tester.pumpAndSettle();
       expect(find.text('T1 EP 1 - Piloto'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(TitleDetails),
+          matching: find.text('7,1'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Fonte'), findsNothing);
       expect(find.text('EP 1 · Piloto'), findsNothing);
       await tester.ensureVisible(find.text('Mais episódios'));
@@ -246,7 +261,10 @@ void main() {
       expect(find.text('Nenhum canal encontrado.'), findsOneWidget);
       await tester.tap(find.byTooltip('Buscar'));
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Uma série'), findsWidgets);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Uma série\s+IMDB: 7,1 de 10$')),
+        findsWidgets,
+      );
       expect(find.text('Drama'), findsOneWidget);
       await tester.tap(find.text('Início'));
       await tester.pumpAndSettle();

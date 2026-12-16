@@ -209,6 +209,11 @@ class NativeSourceSession {
       );
     }
     _stream = '${stream['id']}';
+    // The PC still prepares SuperFlix locally. Tokyvideo's web player is
+    // HTML in both modes and must never be passed to libmpv.
+    final nativeDelivery =
+        !api.connection.isLocal ||
+        '${stream['name']}'.toLowerCase().startsWith('tokyvideo');
     onStatus('Preparando o vídeo…');
     Map<String, dynamic> p;
     var metadataRetries = 0;
@@ -217,7 +222,7 @@ class NativeSourceSession {
         _checkDeadline();
         p = jsonMap(
           await _request(
-            'playback/$_stream${api.connection.isLocal ? '' : '?delivery=native'}',
+            'playback/$_stream${nativeDelivery ? '?delivery=native' : ''}',
           ),
         );
         break;
@@ -446,6 +451,13 @@ class NativeSourceSession {
   }) {
     final raw = '${p['url'] ?? ''}';
     final url = raw.isEmpty ? null : api.mediaUri(raw);
+    if (url != null &&
+        (url.host == 'www.tokyvideo.com' || url.host == 'tokyvideo.com')) {
+      throw const ApiFailure(
+        'TOKYVIDEO_MEDIA',
+        'O Tokyvideo enviou uma página em vez do vídeo. Tente novamente ou escolha outra fonte.',
+      );
+    }
     if (url == null ||
         !acceptsMediaUri(url) ||
         url.userInfo.isNotEmpty ||
@@ -518,7 +530,10 @@ class NativeSourceSession {
         retries = 0;
       } on ApiFailure catch (error) {
         _checkDeadline();
-        if (![500, 502, 503, 504].contains(error.status)) rethrow;
+        if (!const {500, 502, 503, 504}.contains(error.status) &&
+            !const {'NETWORK', 'TIMEOUT'}.contains(error.code)) {
+          rethrow;
+        }
         if (++retries > 2) {
           throw ApiFailure(
             error.code,
@@ -528,7 +543,7 @@ class NativeSourceSession {
         }
         previousStatus = null;
         onStatus('O servidor do Bechi não respondeu. Repetindo a consulta…');
-        await scope.delay(pollInterval);
+        await scope.delay(pollInterval * retries);
         continue;
       }
       if (state['ready'] == true) break;

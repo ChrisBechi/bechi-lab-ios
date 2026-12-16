@@ -204,6 +204,8 @@ void main() {
 
   for (final scenario in [
     'transient',
+    'TIMEOUT',
+    'NETWORK',
     'persistent',
     'verification',
     'verification-recovers',
@@ -243,6 +245,9 @@ void main() {
           }
           attempts++;
           sessionIds.add(body?['session_id']);
+          if (attempts == 1 && ['TIMEOUT', 'NETWORK'].contains(scenario)) {
+            throw ApiFailure(scenario, 'Conexão interrompida');
+          }
           if (scenario == 'denied') {
             throw const ApiFailure('ACCESS', 'Negado', status: 403);
           }
@@ -280,7 +285,7 @@ void main() {
             : const Duration(minutes: 4),
       );
       try {
-        if (scenario == 'transient') {
+        if (['transient', 'TIMEOUT', 'NETWORK'].contains(scenario)) {
           final media = await session.open();
           expect(media.url, contains('/superflix/start/'));
           expect(statuses, contains(contains('carregando a página')));

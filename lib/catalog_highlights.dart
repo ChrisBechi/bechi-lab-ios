@@ -191,15 +191,25 @@ class _CatalogHighlightsState extends State<CatalogHighlights> {
                   child: Text(t['name'], style: layout.heading),
                 ),
                 const SizedBox(height: 9),
-                Text(
-                  [
-                    t['release_year'],
-                    t['content_rating'],
-                    if (t['runtime_seconds'] is num)
-                      runtime(t['runtime_seconds']),
-                    ...jsonRows(t['genres']).map((g) => g['name']),
-                  ].whereType<Object>().join('  ·  '),
-                  style: const TextStyle(fontSize: 11),
+                Row(
+                  children: [
+                    if (imdbRatingLabel(t['imdb_rating']) != null) ...[
+                      ImdbRatingBadge(rating: t['imdb_rating']),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(
+                      child: Text(
+                        [
+                          t['release_year'],
+                          t['content_rating'],
+                          if (t['runtime_seconds'] is num)
+                            runtime(t['runtime_seconds']),
+                          ...jsonRows(t['genres']).map((g) => g['name']),
+                        ].whereType<Object>().join('  ·  '),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ],
                 ),
                 if (t['synopsis_short'] case final String d)
                   Padding(

@@ -128,6 +128,12 @@ jobs:
         with:
           name: Native-codec-diagnostics
           path: native-diagnostics/codecs/
+      - name: Verify C7 playback without an account on the same simulator
+        if: ${{ !cancelled() && !inputs.providers && inputs.provider_group == 'c7-transport' && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 16
+        env:
+          BECHI_PROVIDER_GROUP: c7-transport
+        run: python3 ci/native_test.py --providers
       - name: Test real providers separately
         if: ${{ !cancelled() && inputs.providers && steps.simulator.outcome == 'success' }}
         continue-on-error: true
