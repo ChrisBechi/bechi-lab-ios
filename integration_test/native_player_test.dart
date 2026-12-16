@@ -73,14 +73,39 @@ Future<void> until(
 Future<void> showControls(
   WidgetTester tester,
   GlobalKey<NativePlayerPageState> key,
+  String target,
 ) async {
-  if (key.currentState!.controls) return;
-  final wasPlaying = key.currentState!.player.state.playing;
-  await tester.tap(find.byKey(const Key('native-video')));
-  await until(tester, () => key.currentState!.controls);
-  // Hidden controls are revealed without toggling playback.
-  expect(key.currentState!.player.state.playing, wasPlaying);
-  key.currentState!.scheduleHide();
+  // A player can report playing before the new texture and controls mount.
+  await tester.pump();
+  await until(tester, () {
+    final state = key.currentState;
+    return state != null &&
+        state.mediaLoaded &&
+        !state.busy &&
+        !state.player.state.buffering &&
+        state.error == null;
+  });
+  final state = key.currentState!;
+  final button = find.byKey(Key(target));
+  final wasPlaying = state.player.state.playing;
+  if (!state.controls) {
+    // The platform texture ignores taps. Use the gesture surface, clear of
+    // the centre spinner and the overlay buttons at the top and bottom.
+    final surface = find.byKey(const Key('player-touch-surface'));
+    const point = Alignment(-.45, -.15);
+    await until(
+      tester,
+      () => surface.hitTestable(at: point).evaluate().isNotEmpty,
+    );
+    await tester.tapAt(point.withinRect(tester.getRect(surface)));
+    await until(tester, () => state.controls);
+    expect(state.player.state.playing, wasPlaying);
+  }
+  state.scheduleHide();
+  await until(tester, () => button.evaluate().isNotEmpty);
+  await tester.ensureVisible(button);
+  await tester.pump();
+  await until(tester, () => button.hitTestable().evaluate().isNotEmpty);
 }
 
 void main() {
@@ -370,7 +395,7 @@ void main() {
           await until(tester, () => player.state.playing);
           stage('episode-panel');
           if (source.id == 'codec-mp4') {
-            await showControls(tester, key);
+            await showControls(tester, key, 'player-episodes');
             await tester.tap(find.byKey(const Key('player-episodes')));
             await until(
               tester,
@@ -462,7 +487,7 @@ void main() {
             expect(key.currentState!.recovery.attempts, 1);
             outcome['reconnection_preserves_source_and_position'] = true;
           }
-          await showControls(tester, key);
+          await showControls(tester, key, 'player-languages');
           stage('languages');
           await tester.tap(find.byKey(const Key('player-languages')));
           await tester.pump(const Duration(milliseconds: 400));
@@ -528,7 +553,7 @@ void main() {
             'engine': 'native libmpv',
             'first_frame_ms': key.currentState!.firstFrameMs,
           });
-          await showControls(tester, key);
+          await showControls(tester, key, 'player-back');
           stage('leave');
           await tester.tap(find.byKey(const Key('player-back')));
           await until(tester, () => key.currentState == null);
