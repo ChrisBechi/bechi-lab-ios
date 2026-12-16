@@ -88,6 +88,8 @@ Future<void> showControls(
   final state = key.currentState!;
   final button = find.byKey(Key(target));
   final wasPlaying = state.player.state.playing;
+  // Wait for any outstanding single/double tap and the resulting rebuild.
+  await tester.pump(const Duration(milliseconds: 400));
   if (!state.controls) {
     // The platform texture ignores taps. Use the gesture surface, clear of
     // the centre spinner and the overlay buttons at the top and bottom.
@@ -101,7 +103,15 @@ Future<void> showControls(
     await until(tester, () => state.controls);
     expect(state.player.state.playing, wasPlaying);
   }
-  state.scheduleHide();
+  await tester.pump();
+  if (button.evaluate().isEmpty) {
+    debugPrint(
+      'NATIVE_TEST_CONTROLS target=$target controls=${state.controls} '
+      'loaded=${state.mediaLoaded} busy=${state.busy} '
+      'playing=${state.player.state.playing} audio=${state.audioTracks.length} '
+      'subtitles=${state.subtitleTracks.length}',
+    );
+  }
   await until(tester, () => button.evaluate().isNotEmpty);
   await tester.ensureVisible(button);
   await tester.pump();
@@ -391,8 +401,23 @@ void main() {
             tester,
             () => player.state.position.inMilliseconds < 2000,
           );
-          await key.currentState!.player.play();
+          await key.currentState!.togglePlayback();
           await until(tester, () => player.state.playing);
+          outcome.addAll({
+            'video': '320x180',
+            'video_codec': videoCodec,
+            'audio_codec': audioCodec,
+            'audio_sample_rate': player.state.audioParams.sampleRate,
+            'audio_output_sample_rate': audioOutputRate,
+            'audio_decoded': true,
+            'audio_output': audioOutput,
+            'system_audio_verified': !simulatorDecoderOnly,
+            'pause': true,
+            'seek_forward': true,
+            'seek_back': true,
+            'engine': 'native libmpv',
+            'first_frame_ms': key.currentState!.firstFrameMs,
+          });
           stage('episode-panel');
           if (source.id == 'codec-mp4') {
             await showControls(tester, key, 'player-episodes');
@@ -487,6 +512,13 @@ void main() {
             expect(key.currentState!.recovery.attempts, 1);
             outcome['reconnection_preserves_source_and_position'] = true;
           }
+          // These samples end after 8–20 seconds. Hold the selected frame while
+          // opening the sheet so EOS and the normal auto-hide cannot race taps.
+          stage('show-languages');
+          if (player.state.playing) {
+            await key.currentState!.togglePlayback();
+          }
+          await until(tester, () => !player.state.playing);
           await showControls(tester, key, 'player-languages');
           stage('languages');
           await tester.tap(find.byKey(const Key('player-languages')));
@@ -494,6 +526,8 @@ void main() {
           expect(find.text('Legendas'), findsOneWidget);
           expect(find.text('Desativadas'), findsOneWidget);
           if (source.id == 'codec-hevc') {
+            await key.currentState!.togglePlayback();
+            await until(tester, () => player.state.playing);
             final audio = player.state.tracks.audio
                 .where((t) => t.language == 'por')
                 .first;
@@ -537,22 +571,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 400));
           expect(tester.takeException(), isNull);
           expect(errors, isEmpty);
-          outcome.addAll({
-            'video': '320x180',
-            'video_codec': videoCodec,
-            'audio_codec': audioCodec,
-            'audio_sample_rate': player.state.audioParams.sampleRate,
-            'audio_output_sample_rate': audioOutputRate,
-            'audio_decoded': true,
-            'audio_output': audioOutput,
-            'system_audio_verified': !simulatorDecoderOnly,
-            'pause': true,
-            'seek_forward': true,
-            'seek_back': true,
-            'menus': true,
-            'engine': 'native libmpv',
-            'first_frame_ms': key.currentState!.firstFrameMs,
-          });
+          outcome['menus'] = true;
           await showControls(tester, key, 'player-back');
           stage('leave');
           await tester.tap(find.byKey(const Key('player-back')));
