@@ -5,11 +5,11 @@ on:
       provider:
         type: choice
         default: c7
-        options: [c7, rede-vod, rede-live, rede-live-premiere, rede-preview, muquiranas]
+        options: [c7, rede-vod, rede-live, rede-live-premiere, rede-preview, muquiranas, transport, codecs]
       runner:
         type: choice
         default: macos-15
-        options: [macos-15, macos-15-intel]
+        options: [macos-15, macos-15-intel, macos-26]
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   c7:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 32
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,41 +50,35 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Build the provider test before booting Simulator
         env:
-          TARGET: ${{ inputs.provider == 'muquiranas' && 'c7_transport_test.dart' || inputs.provider == 'rede-preview' && 'live_guide_test.dart' || 'provider_flow_test.dart' }}
-          CASES: ${{ inputs.provider == 'muquiranas' && 'muquiranas-bora|muquiranas-superflix' || inputs.provider == 'rede-preview' && 'preview-sportv|preview-premiere' || inputs.provider }}
+          TARGET: ${{ inputs.provider == 'codecs' && 'native_player_test.dart' || (inputs.provider == 'muquiranas' || inputs.provider == 'transport') && 'c7_transport_test.dart' || inputs.provider == 'rede-preview' && 'live_guide_test.dart' || 'provider_flow_test.dart' }}
+          CASES: ${{ inputs.provider == 'transport' && 'c7|muquiranas-bora|muquiranas-superflix' || inputs.provider == 'muquiranas' && 'muquiranas-bora|muquiranas-superflix' || inputs.provider == 'rede-preview' && 'preview-sportv|preview-premiere' || inputs.provider }}
         run: flutter build ios --simulator --debug --target "integration_test/$TARGET" --dart-define=BECHI_SIMULATOR_DECODER_ONLY=true --dart-define="BECHI_PROVIDER_CASES=$CASES"
       - name: Boot isolated iPhone simulator
-        timeout-minutes: 7
+        timeout-minutes: 15
         run: |
           DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(v["udid"] for k,rows in json.load(sys.stdin)["devices"].items() if "iOS-26-" in k for v in rows if v["isAvailable"] and "iPhone" in v["name"]))')
           echo "BECHI_SIMULATOR=$DEVICE_ID" >> "$GITHUB_ENV"
-          python3 - "$DEVICE_ID" <<'PY'
-          import subprocess,sys
-          device=sys.argv[1]
-          for attempt in range(2):
-              subprocess.run(['xcrun','simctl','boot',device],check=False)
-              try:
-                  subprocess.run(['xcrun','simctl','bootstatus',device,'-b'],check=True,timeout=180)
-                  break
-              except subprocess.TimeoutExpired:
-                  if attempt: raise
-                  subprocess.run(['xcrun','simctl','shutdown',device],check=False,timeout=30)
-          PY
+          # Keep the first boot alive while iOS migrates the simulator data.
+          xcrun simctl bootstatus "$DEVICE_ID" -b
       - name: Verify native opening, pause, seek, menus and next episode
-        if: inputs.provider != 'muquiranas'
+        if: inputs.provider != 'muquiranas' && inputs.provider != 'transport' && inputs.provider != 'codecs'
         timeout-minutes: 18
         env:
           BECHI_QA_TOKEN: ${{ secrets.BECHI_NATIVE_QA_SESSION }}
           BECHI_PROVIDER_GROUP: ${{ inputs.provider }}
         run: python3 ci/native_test.py --providers
-      - name: Verify both Muquiranas sources without a user session
-        if: inputs.provider == 'muquiranas'
-        timeout-minutes: 20
+      - name: Verify player transport without a user session
+        if: inputs.provider == 'muquiranas' || inputs.provider == 'transport'
+        timeout-minutes: 30
         env:
-          BECHI_PROVIDER_GROUP: muquiranas
+          BECHI_PROVIDER_GROUP: ${{ inputs.provider }}
         run: python3 ci/native_test.py --providers
+      - name: Verify native codecs and controls
+        if: inputs.provider == 'codecs'
+        timeout-minutes: 28
+        run: python3 ci/native_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Native-provider-iPhone-diagnostics
-          path: native-diagnostics/providers/
+          path: native-diagnostics/

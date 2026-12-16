@@ -14,7 +14,14 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   const cases = String.fromEnvironment('BECHI_PROVIDER_CASES');
-  if (cases == 'muquiranas-bora|muquiranas-superflix') {
+  if (cases != 'muquiranas-bora|muquiranas-superflix') {
+    verifyTransport(
+      'c7',
+      sourceCases.firstWhere((s) => s.id == 'c7'),
+      'https://abyssplayer.com/iwBlab3Rj',
+    );
+  }
+  if (cases.split('|').contains('muquiranas-bora')) {
     const title = 'Muquiranas';
     verifyTransport(
       'muquiranas-bora',
@@ -40,13 +47,7 @@ void main() {
       ),
       'https://superflixapi.boats/serie/59271/2/1',
     );
-    return;
   }
-  verifyTransport(
-    'c7',
-    sourceCases.firstWhere((s) => s.id == 'c7'),
-    'https://abyssplayer.com/iwBlab3Rj',
-  );
 }
 
 void verifyTransport(String keyName, SourceCase source, String url) {
