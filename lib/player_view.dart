@@ -648,9 +648,12 @@ class NativePlayerPageState extends State<NativePlayerPage>
     if (closing) return;
     setState(() => closing = true);
     revision++;
-    session.scope.cancel();
     hideTimer?.cancel();
-    unawaited(session.saveProgress());
+    progressTimer?.cancel();
+    stallTimer?.cancel();
+    // Close the source on Back, even if stopping the native decoder stalls.
+    // close() also saves the current position and releases server leases.
+    unawaited(session.close());
     try {
       await player.stop().timeout(const Duration(seconds: 2));
     } catch (_) {

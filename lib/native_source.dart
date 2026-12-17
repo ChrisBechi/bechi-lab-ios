@@ -84,6 +84,7 @@ class NativeSourceSession {
   String? _torrent, _stream, _titleId, _superflixPath, _superflixSession;
   Timer? _heartbeat, _deadline;
   String? _cacheLease;
+  ({String stream, String id})? _networkLease;
   HostedSource? _hosted;
   Uri? _original;
   final _leaseId = _uuid();
@@ -124,7 +125,15 @@ class NativeSourceSession {
   }) async {
     scope.check();
     _heartbeat?.cancel();
+    // A new episode must not wait on a range from the previous document.
+    if (streamId != null && streamId != _stream && _hosted != null) {
+      final old = _hosted!;
+      _hosted = null;
+      await old.close();
+      scope.check();
+    }
     await _releaseOwned();
+    scope.check();
     current = null;
     _deadline?.cancel();
     _timedOut = false;
@@ -244,6 +253,11 @@ class NativeSourceSession {
         onStatus('Preparando o arquivo no servidor…');
         await scope.delay(pollInterval);
       }
+    }
+    scope.check();
+    final networkId = p['network_id'];
+    if (networkId is String && networkId.isNotEmpty) {
+      _networkLease = (stream: _stream!, id: networkId);
     }
     var url = api.mediaUri('${p['url']}');
     if (api.connection.isLocal && url.host == 'superflixapi.boats') {
@@ -886,6 +900,21 @@ class NativeSourceSession {
 
   Future<void> _releaseOwned() async {
     _torrentPoll?.cancel();
+    final network = _networkLease;
+    _networkLease = null;
+    if (network != null) {
+      try {
+        await api
+            .request(
+              'playback/${network.stream}/close',
+              method: 'POST',
+              body: {'network_id': network.id},
+            )
+            .timeout(const Duration(seconds: 3), onTimeout: () => null);
+      } on ApiFailure {
+        // Stopping the player also disconnects outstanding media requests.
+      }
+    }
     try {
       if (_torrent != null) {
         await api.request('torrent/sessions/$_torrent', method: 'DELETE');

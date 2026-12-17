@@ -49,6 +49,10 @@ class HostedSource {
   }) : _invoke = invoke ?? _platform,
        _publicAddress = publicAddress ?? _resolvePublic;
   static const _channel = MethodChannel('app.bechiflix.native/hosted');
+  // All hosted players share one native browser on this device. Reserve the
+  // read until the complete response (including retries) has been consumed.
+  static Future<void> _readTail = Future<void>.value();
+  Future<void>? _lastRead;
   static bool _callbacks = false;
   static final _listeners = <String, void Function(String)>{};
   final void Function(String)? onStatus;
@@ -203,7 +207,11 @@ class HostedSource {
     required int season,
     required int episode,
   }) async {
+    final startingEpoch = _epoch;
     await _server?.close(force: true);
+    if (startingEpoch != _epoch) {
+      throw const ApiFailure('CANCELLED', 'Reprodução encerrada.');
+    }
     _server = null;
     _closed = false;
     canShowSource = false;
@@ -286,12 +294,21 @@ class HostedSource {
       );
     }
     final variants = <Map<String, dynamic>>[];
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final epoch = _epoch;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    if (_closed || epoch != _epoch) {
+      await server.close(force: true);
+      throw const ApiFailure('CANCELLED', 'Reprodução encerrada.');
+    }
+    _server = server;
     _server!.idleTimeout = const Duration(seconds: 60);
     _server!.listen((request) => unawaited(_handle(request)));
     for (final row in rows) {
       final uri = mediaUrl('${row['url']}');
       await _checkAddress(uri);
+      if (_closed || epoch != _epoch) {
+        throw const ApiFailure('CANCELLED', 'Reprodução encerrada.');
+      }
       final id = _register(uri, playlist);
       _resources[id]!.progressive = !playlist;
       final resource = row['resource'];
@@ -412,14 +429,20 @@ class HostedSource {
       return cached;
     }
     if (_pending.containsKey(cacheKey)) return _pending[cacheKey]!;
-    if (_pending.length >= 4) {
+    if (_pending.length >= 32) {
       throw const ApiFailure('SOURCE_BUSY', 'Aguarde o carregamento.');
     }
     final epoch = _epoch, item = _resources[id]!;
-    final work = () async {
+    final work = _readTail.then<_Bytes>((_) async {
+      if (_closed || epoch != _epoch) {
+        throw const ApiFailure('SOURCE_CLOSED', 'Reprodução encerrada.');
+      }
       await _checkAddress(item.url);
       Map<String, dynamic>? value;
       for (var attempt = 0; ; attempt++) {
+        if (_closed || epoch != _epoch) {
+          throw const ApiFailure('SOURCE_CLOSED', 'Reprodução encerrada.');
+        }
         try {
           value = await _invoke('read', {
             'epoch': epoch,
@@ -536,12 +559,14 @@ class HostedSource {
         _cacheBytes += data.length;
       }
       return result;
-    }();
+    });
+    _readTail = work.then<void>((_) {}, onError: (Object _) {});
+    _lastRead = _readTail;
     _pending[cacheKey] = work;
     try {
       return await work;
     } finally {
-      _pending.remove(cacheKey);
+      if (identical(_pending[cacheKey], work)) _pending.remove(cacheKey);
     }
   }
 
@@ -650,6 +675,7 @@ class HostedSource {
   }
 
   Future<void> close() async {
+    if (_closed) return;
     _closed = true;
     canShowSource = false;
     final closingEpoch = _epoch;
@@ -665,6 +691,10 @@ class HostedSource {
     _verifiedHosts.clear();
     try {
       await _invoke('close', {'epoch': closingEpoch});
+      // A destroyed WebView may never deliver its final read callback.
+      // An older title must not release a newer title's reservation.
+      if (identical(_lastRead, _readTail)) _readTail = Future<void>.value();
+      _lastRead = null;
     } on PlatformException {
       /* A process shutdown also closes the private session. */
     }
