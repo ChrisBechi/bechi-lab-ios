@@ -43,7 +43,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
     private val handler = Handler(Looper.getMainLooper())
     private val origin = "https://bechi-flix.137-131-229-110.sslip.io"
     private val players = setOf("xn--tckasiu6cvova0eb5fua2449g98vg.best", "xn--80adalaab0boiodbce7addhh.delivery")
-    private val origins = (players + setOf("superflixapi.boats", "abyssplayer.com", "bysebuho.com", "n1mwq.org", "fpgvjbo5k8c8rd.org", "challenges.cloudflare.com", URI(origin).host)).map { "https://$it" }.toSet()
+    private val origins = (players + setOf("superflixapi.boats", "abyssplayer.com", "bysebuho.com", "n1mwq.org", "fpgvjbo5k8c8rd.org", "bxpway.org", "challenges.cloudflare.com", URI(origin).host)).map { "https://$it" }.toSet()
     private var web: WebView? = null
     private var injection: ScriptHandler? = null
     private var target = JSONObject()
@@ -208,7 +208,7 @@ class HostedSource(private val activity: Activity, messenger: BinaryMessenger) :
         if (target.optString("kind") != "byse" || uri.scheme != "https" || uri.userInfo != null || uri.port != -1 || uri.query != null || uri.fragment != null) return false
         val source = Uri.parse(target.optString("url"))
         if (uri.host == "bysebuho.com") return uri.path == source.path
-        return uri.host in setOf("n1mwq.org", "fpgvjbo5k8c8rd.org") && Regex("^/[A-Za-z0-9]{1,24}/" + source.lastPathSegment + "$").matches(uri.path.orEmpty())
+        return uri.host in setOf("n1mwq.org", "fpgvjbo5k8c8rd.org", "bxpway.org") && Regex("^/[A-Za-z0-9]{1,24}/" + source.lastPathSegment + "$").matches(uri.path.orEmpty())
     }
 
     private fun receive(message: WebMessageCompat, origin: Uri, reply: JavaScriptReplyProxy) {

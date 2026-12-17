@@ -101,22 +101,24 @@ test('C7 Video.js rejects a different episode frame, untrusted schemes and non-M
 });
 
 test('Byse exports the official player media only for the selected file, including its current embed domain',async()=>{
- for(const [host,path] of [['bysebuho.com','/e/pftg79z46k7x'],['n1mwq.org','/own/pftg79z46k7x'],['fpgvjbo5k8c8rd.org','/c93nx/pftg79z46k7x']]){
+ for(const [host,path] of [['bxpway.org','/own/pftg79z46k7x'],['bysebuho.com','/e/pftg79z46k7x'],['n1mwq.org','/own/pftg79z46k7x'],['fpgvjbo5k8c8rd.org','/c93nx/pftg79z46k7x']]){
   const r=run({kind:'byse',host,path,title:'Beast Games S01E01 | Byse'});
   const ready=r.messages.find(m=>m.type==='ready');
   assert.equal(ready?.url,'https://media.example/own.m3u8');assert.equal(ready.format,'hls');
   assert(!r.messages.some(m=>m.type==='failure'));assert.equal(r.requests.length,0);
  }
- for(const [host,path] of [['fpgvjbo5k8c8rd.org','/own/anotherfile1'],['foreign.example','/own/pftg79z46k7x'],['fpgvjbo5k8c8rd.org','/own/more/pftg79z46k7x']]){
+ for(const [host,path] of [['bxpway.org','/own/anotherfile1'],['bxpway.org.bad.invalid','/own/pftg79z46k7x'],['bxpway.org','/bad/path/pftg79z46k7x'],['fpgvjbo5k8c8rd.org','/own/anotherfile1'],['foreign.example','/own/pftg79z46k7x'],['fpgvjbo5k8c8rd.org','/own/more/pftg79z46k7x']]){
   const r=run({kind:'byse',host,path});assert(!r.messages.some(m=>m.type==='ready'));
  }
 });
 
 test('Byse presents its actual verification gate without clicking it or sending HTML to the decoder',()=>{
- const r=run({kind:'byse',host:'fpgvjbo5k8c8rd.org',path:'/own/pftg79z46k7x',byseGate:true});
- assert.equal(r.messages.filter(m=>m.type==='human').length,1);
- r.poll();assert.equal(r.messages.filter(m=>m.type==='human').length,1);
- assert(!r.messages.some(m=>m.type==='ready'));assert.equal(r.requests.length,0);assert.equal(r.clicks.length,0);
+ for(const host of ['fpgvjbo5k8c8rd.org','bxpway.org']){
+  const r=run({kind:'byse',host,path:'/own/pftg79z46k7x',byseGate:true});
+  assert.equal(r.messages.filter(m=>m.type==='human').length,1);
+  r.poll();assert.equal(r.messages.filter(m=>m.type==='human').length,1);
+  assert(!r.messages.some(m=>m.type==='ready'));assert.equal(r.requests.length,0);assert.equal(r.clicks.length,0);
+ }
 });
 test('Abyss accepts catalog filenames and normalizes protocol-relative media in the actual provider document',async()=>{
  for(const title of ['Extreme.Cheapskates.S01E02.1080p.[EMBEDPLAY].mp4','103235.mp4']){

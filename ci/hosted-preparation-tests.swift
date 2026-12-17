@@ -42,10 +42,10 @@ struct HostedPreparationChecks {
     for address in ["https://www.google.com/", "http://www.google.com/recaptcha/api2/anchor", "https://google.example/recaptcha/api2/anchor", "https://user@www.google.com/recaptcha/api2/anchor"] {
       check(!HostedDocumentPolicy.allowsByseVerification(URL(string:address)!), "The widget does not grant unrelated frame navigation")
     }
-    for address in [byse, "https://n1mwq.org/own/pftg79z46k7x", "https://fpgvjbo5k8c8rd.org/c93nx/pftg79z46k7x"] {
+    for address in [byse, "https://n1mwq.org/own/pftg79z46k7x", "https://fpgvjbo5k8c8rd.org/c93nx/pftg79z46k7x", "https://bxpway.org/own/pftg79z46k7x"] {
       check(HostedDocumentPolicy.allowsByse(URL(string: address)!, source: byse), "The exact Byse file can load in the verified provider documents")
     }
-    for address in ["http://bysebuho.com/e/pftg79z46k7x", "https://bysebuho.com/e/anotherfile1", "https://fpgvjbo5k8c8rd.org/own/anotherfile1", "https://foreign.example/own/pftg79z46k7x", byse + "?redirect=1", byse + "#other", "https://user@bysebuho.com/e/pftg79z46k7x", "https://bysebuho.com:8443/e/pftg79z46k7x"] {
+    for address in ["http://bysebuho.com/e/pftg79z46k7x", "https://bysebuho.com/e/anotherfile1", "https://fpgvjbo5k8c8rd.org/own/anotherfile1", "https://foreign.example/own/pftg79z46k7x", "https://bxpway.org/own/anotherfile1", "https://bxpway.org/own/pftg79z46k7x?redirect=1", "https://bxpway.org.bad.invalid/own/pftg79z46k7x", byse + "?redirect=1", byse + "#other", "https://user@bysebuho.com/e/pftg79z46k7x", "https://bysebuho.com:8443/e/pftg79z46k7x"] {
       check(!HostedDocumentPolicy.allowsByse(URL(string: address)!, source: byse), "Byse may not change the selected file or expand its document scope")
     }
     check(retries.delay(status: 503, retryAfter: nil) == 2, "A temporary provider error waits before the first retry")

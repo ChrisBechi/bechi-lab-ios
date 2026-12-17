@@ -22,7 +22,7 @@
   function bysePage() {
     const id = target?.kind === 'byse' && /^https:\/\/bysebuho[.]com\/e\/([A-Za-z0-9]{10,32})$/.exec(target.url)?.[1];
     return !!id && (location.hostname === 'bysebuho.com' && location.pathname === '/e/'+id ||
-      ['n1mwq.org','fpgvjbo5k8c8rd.org'].includes(location.hostname) && new RegExp('^/[A-Za-z0-9]{1,24}/'+id+'$').test(location.pathname));
+      ['n1mwq.org','fpgvjbo5k8c8rd.org','bxpway.org'].includes(location.hostname) && new RegExp('^/[A-Za-z0-9]{1,24}/'+id+'$').test(location.pathname));
   }
   function allowedMedia(value) {
     try { if (typeof value !== 'string' || !value.trim()) return false; const u = new URL(value, location.origin + location.pathname); return u.protocol === 'https:' && !u.username && !u.password && !u.port; } catch { return false; }

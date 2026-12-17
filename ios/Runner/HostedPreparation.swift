@@ -44,7 +44,7 @@ enum HostedDocumentPolicy {
           url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
           url.query == nil, url.fragment == nil else { return false }
     if url.host == expected.host { return url.path == expected.path }
-    guard ["n1mwq.org", "fpgvjbo5k8c8rd.org"].contains(url.host ?? "") else { return false }
+    guard ["n1mwq.org", "fpgvjbo5k8c8rd.org", "bxpway.org"].contains(url.host ?? "") else { return false }
     return url.path.range(of: "^/[A-Za-z0-9]{1,24}/" + expected.lastPathComponent + "$", options: .regularExpression) != nil
   }
   /// A bundled app bootstrap may start blank; widgets may create child pages.
