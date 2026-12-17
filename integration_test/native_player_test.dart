@@ -323,10 +323,22 @@ void main() {
             () =>
                 key.currentState?.error != null ||
                 player.state.width == 320 &&
+                    key.currentState?.firstFrameMs != null &&
                     player.state.position.inMilliseconds > 200 &&
+                    player.state.duration.inSeconds > 3 &&
                     (player.state.audioParams.sampleRate ?? 0) > 0,
           );
           expect(key.currentState!.error, isNull);
+          // Pause a decoded frame immediately, before the short fixture can end
+          // during orientation or native-property checks. Gesture timing is
+          // covered by player_gestures_test. An EOF is never a successful pause.
+          stage('pause');
+          expect(player.state.playing, isTrue);
+          expect(player.state.completed, isFalse);
+          await key.currentState!.togglePlayback();
+          await until(tester, () => !player.state.playing);
+          expect(key.currentState!.userPaused, isTrue);
+          expect(player.state.completed, isFalse);
           await until(tester, () {
             final displaySize =
                 binding.platformDispatcher.implicitView!.physicalSize;
@@ -368,24 +380,21 @@ void main() {
           expect(audioOutputRate, greaterThan(0));
           final audioOutput = await native.getProperty('current-ao');
           expect(audioOutput, simulatorDecoderOnly ? 'null' : isNot('null'));
-          stage('pause');
-          final videoCenter = tester.getCenter(
-            find.byKey(const Key('native-video')),
-          );
-          await tester.tapAt(videoCenter);
-          await tester.pump(const Duration(milliseconds: 80));
-          await tester.tapAt(videoCenter);
-          await until(tester, () => !player.state.playing);
           // Native pause and the final queued position event arrive separately.
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 180)),
           );
           await tester.pump();
           final paused = player.state.position;
+          expect(paused, greaterThan(Duration.zero));
+          expect(paused, lessThan(player.state.duration));
+          expect(await native.getProperty('eof-reached'), 'no');
+          outcome['paused_at_ms'] = paused.inMilliseconds;
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 350)),
           );
           await tester.pump();
+          expect(player.state.completed, isFalse);
           expect(
             (player.state.position - paused).inMilliseconds.abs(),
             lessThan(250),
