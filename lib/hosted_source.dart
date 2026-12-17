@@ -85,6 +85,9 @@ class HostedSource {
         'SOURCE_CONNECTION' => 'Não foi possível conectar à fonte de vídeo.',
         'SOURCE_TLS' => 'A conexão segura com a fonte falhou.',
         'SOURCE_ACCESS' => 'A fonte recusou o acesso ao episódio.',
+        'SOURCE_AUTHORIZATION' => 'A fonte não autorizou a reprodução.',
+        'SOURCE_WAIT' => 'A fonte pediu uma pausa. Tente novamente mais tarde.',
+        'SOURCE_SERVER' => 'O servidor da fonte falhou ao preparar o vídeo.',
         'SOURCE_NOT_FOUND' => 'O episódio não está disponível nesta fonte.',
         'SOURCE_UNAVAILABLE' =>
           status == null
@@ -102,7 +105,7 @@ class HostedSource {
         'SOURCE_NO_RESPONSE' =>
           'A página de reprodução não respondeu no iPhone em 45 segundos. Verifique a conexão e tente novamente.',
         _ => 'A fonte não concluiu a preparação. Tente novamente.',
-      });
+      }, status: status ?? 0);
     }
   }
 
@@ -222,7 +225,8 @@ class HostedSource {
       onStatus?.call(switch (phase) {
         'waiting' => 'Aguardando a fonte liberar o vídeo…',
         'human' => 'Confirmação humana necessária na fonte.',
-        'retrying' => 'A fonte está ocupada. Tentando abrir novamente…',
+        'retrying_limit' => 'Aguardando o prazo solicitado pela fonte…',
+        'retrying' => 'Falha temporária na fonte. Tentando novamente…',
         _ => 'Preparando o episódio…',
       });
     };
@@ -431,7 +435,14 @@ class HostedSource {
               'A fonte ainda não entregou o início do arquivo. Tente novamente.',
             );
           }
-          if (status == 429 || status != null && status >= 500) {
+          if (status == 429) {
+            throw const ApiFailure(
+              'SOURCE_WAIT',
+              'A fonte pediu uma pausa. Tente novamente mais tarde.',
+              status: 429,
+            );
+          }
+          if (status != null && status >= 500) {
             throw const ApiFailure(
               'SOURCE_UNAVAILABLE',
               'A fonte está temporariamente indisponível. Tente novamente.',

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
 const script=await readFile(new URL('../assets/hosted_source.js',import.meta.url),'utf8');
-function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,byseGate=false,movie=false,title,readFetch,workerSupported=true,workerControlled=true,setup}={}){
+function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',principal='https://xn--80adalaab0boiodbce7addhh.delivery/video/'+'a'.repeat(32),media='https://media.example/own.m3u8',checkbox=false,byseGate=false,movie=false,title,readFetch,workerSupported=true,workerControlled=true,sourceStatus,retryAfter,setup}={}){
  const messages=[],opens=[],requests=[],clicks=[],handlers=new Map();let played=false, poll;
  const target={kind,movie,epoch:'own-test-epoch',root:movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992',url:kind==='byse'?'https://bysebuho.com/e/pftg79z46k7x':kind==='c7'?'https://abyssplayer.com/iwBlab3Rj':movie?'https://superflixapi.boats/filme/246992':'https://superflixapi.boats/serie/246992/1/1',expectedTitle:'Sereias',season:1,episode:1};
  const document={title:title??(kind==='c7'?'Berlim T01_EP-01_Dublado_1080p.mp4':'Sereias'),querySelector(selector){if(byseGate&&selector==='.captcha-gate__intro')return{getClientRects:()=>[{}],click:()=>clicks.push(true)};if(selector==='.jwplayer[id]'&&!byseGate&&(kind==='c7'||host!=='superflixapi.boats'))return{id:'video'};if(checkbox&&selector.includes('checkbox'))return{getClientRects:()=>[{}],click:()=>clicks.push(true)};return null;},querySelectorAll:()=>[],addEventListener:()=>{}};
@@ -14,7 +14,7 @@ function run({kind='superflix',host='superflixapi.boats',path='/serie/246992',pr
  window.addEventListener=(name,callback)=>handlers.set(name,callback);
  if(movie)window.CURRENT_EPISODE={ID:456};
  const navigator=workerSupported?{serviceWorker:{controller:workerControlled?{}:null}}:{};
- const context={window,document,navigator,location:{hostname:host,origin:'https://'+host,pathname:path},crypto:webcrypto,URL,URLSearchParams,AbortSignal,AbortController,Uint8Array,btoa,clearTimeout,setInterval:fn=>{poll=fn;return 1;},setTimeout:(fn,ms)=>ms===0?setTimeout(fn,0):setTimeout(fn,Math.min(ms,100)),fetch:async(url,options)=>{requests.push({url,options});if(readFetch&&url!=='/player/source')return readFetch(url,options,{played});return Response.json({data:{video_url:principal,fireplayer_ad_control:{normal:true}}});}};
+ const context={window,document,navigator,location:{hostname:host,origin:'https://'+host,pathname:path},crypto:webcrypto,URL,URLSearchParams,AbortSignal,AbortController,Uint8Array,btoa,clearTimeout,setInterval:fn=>{poll=fn;return 1;},setTimeout:(fn,ms)=>ms===0?setTimeout(fn,0):setTimeout(fn,Math.min(ms,100)),fetch:async(url,options)=>{requests.push({url,options});if(readFetch&&url!=='/player/source')return readFetch(url,options,{played});if(url==='/player/source'&&sourceStatus)return new Response(null,{status:sourceStatus,headers:retryAfter?{'Retry-After':'90'}:{}});return Response.json({data:{video_url:principal,fireplayer_ad_control:{normal:true}}});}};
  setup?.(window, document);
  vm.runInNewContext(script,context);return{messages,opens,requests,clicks,window,navigator,poll:()=>poll(),message:value=>handlers.get('message')?.(value)};
 }
@@ -25,6 +25,15 @@ test('SuperFlix selects principal with the real page APIs without opening a choo
 test('SuperFlix movie uses its content identifier without a season or episode chooser',async()=>{
  const r=run({movie:true,path:'/filme/246992'});await new Promise(resolve=>setTimeout(resolve,20));assert.equal(r.requests.length,1);assert.equal(r.opens.length,1);assert(r.messages.some(v=>v.type==='validated'));
 });
+for(const [status,retryAfter,code] of [[500,false,'SOURCE_SERVER'],[503,true,'SOURCE_WAIT'],[429,false,'SOURCE_WAIT'],[403,false,'SOURCE_AUTHORIZATION']]){
+ test('SuperFlix source response '+status+' reports '+code,async()=>{
+  const r=run({sourceStatus:status,retryAfter});
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(r.requests.length,1);
+  assert.equal(r.opens.length,0);
+  assert.deepEqual(r.messages.filter(m=>m.type==='failure').map(m=>m.code),[code]);
+ });
+}
 test('source rejection preserves failure instead of opening an unapproved player',async()=>{
  const r=run({principal:'https://foreign.example/player'});await new Promise(resolve=>setTimeout(resolve,20));assert.equal(r.opens.length,0);assert(r.messages.some(m=>m.type==='failure'));
 });

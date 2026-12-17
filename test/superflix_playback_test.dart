@@ -115,6 +115,10 @@ void main() {
 
   for (final (code, dnsUnavailable) in [
     ('SOURCE_DNS', true),
+    ('SOURCE_SERVER', false),
+    ('SOURCE_UNAVAILABLE', false),
+    ('SOURCE_WAIT', false),
+    ('SOURCE_AUTHORIZATION', false),
     ('SOURCE_ACCESS', true),
     ('SOURCE_TLS', true),
     ('SOURCE_NO_RESPONSE', true),
@@ -127,7 +131,16 @@ void main() {
       () async {
         messenger.setMockMethodCallHandler(channel, (call) async {
           if (call.method == 'close') return null;
-          throw PlatformException(code: code);
+          throw PlatformException(
+            code: code,
+            details: {
+              'http_status': switch (code) {
+                'SOURCE_UNAVAILABLE' => 500,
+                'SOURCE_WAIT' => 503,
+                _ => 0,
+              },
+            },
+          );
         });
         final source = sourceCases.first;
         var serverAttempts = 0;
@@ -179,7 +192,12 @@ void main() {
             'SOURCE_CONNECTION',
             'SOURCE_TIMEOUT',
           ].contains(code);
-          if (code == 'SOURCE_DNS' || ambiguous && dnsUnavailable) {
+          if (const {
+                'SOURCE_DNS',
+                'SOURCE_SERVER',
+                'SOURCE_UNAVAILABLE',
+              }.contains(code) ||
+              ambiguous && dnsUnavailable) {
             final playback = await session.open();
             expect(
               playback.url,

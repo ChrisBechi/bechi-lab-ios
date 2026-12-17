@@ -100,7 +100,11 @@
     if (!token) throw Error('SOURCE_SESSION');
     const body = new URLSearchParams({video_id: String(row.ID), page_token: token, host: window.OWNER_CONTEXT_HOST || '', site: window.OWNER_CONTEXT_HOST || '', _token: window.CSRF_TOKEN || ''});
     const response = await fetch('/player/source', {method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {...window.sfEdgeHeaders(token), 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body, signal: AbortSignal.timeout(20000)});
-    if (!response.ok) throw Error('SOURCE_AUTHORIZATION');
+    if (!response.ok) {
+      if (response.status === 429 || response.headers.has('retry-after')) throw Error('SOURCE_WAIT');
+      if (response.status >= 500 && response.status < 600) throw Error('SOURCE_SERVER');
+      throw Error('SOURCE_AUTHORIZATION');
+    }
     const text = await response.text(); if (text.length > 262144) throw Error('SOURCE_SIZE');
     const data = JSON.parse(text)?.data, u = new URL(data?.video_url, location.origin);
     if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash || !(u.origin === location.origin && /^\/player\/redirect(?:\/|$)/.test(u.pathname) || players.has(u.hostname) && /^\/video\/[a-f0-9]{32}$/.test(u.pathname))) throw Error('SOURCE_PLAYER');

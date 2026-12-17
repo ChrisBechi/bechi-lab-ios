@@ -327,7 +327,8 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
        let epoch = target["epoch"] as? String {
       decisionHandler(.cancel)
       diagnostic("source_retry", ["status": response.statusCode, "attempt": responseRetries.attempts])
-      channel?.invokeMethod("phase", arguments: ["epoch": epoch, "phase": "retrying"])
+      let phase = response.statusCode == 429 ? "retrying_limit" : "retrying"
+      channel?.invokeMethod("phase", arguments: ["epoch": epoch, "phase": phase])
       frames.removeAll(); sourceValidated = false
       let work = DispatchWorkItem { [weak self] in
         guard let self = self, self.pending != nil, self.target["epoch"] as? String == epoch, self.verification == nil else { return }
@@ -345,7 +346,8 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       switch response.statusCode {
       case 401, 403, 451: code = "SOURCE_ACCESS"
       case 404, 410: code = "SOURCE_NOT_FOUND"
-      default: code = "SOURCE_UNAVAILABLE"
+      case 429: code = "SOURCE_WAIT"
+      default: code = response.value(forHTTPHeaderField: "Retry-After") == nil ? "SOURCE_UNAVAILABLE" : "SOURCE_WAIT"
       }
       finishFailure(code, details: ["http_status": response.statusCode])
     default: decisionHandler(.allow)

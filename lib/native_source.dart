@@ -337,7 +337,15 @@ class NativeSourceSession {
             !source.id.startsWith('superflix-')) {
           rethrow;
         }
-        if (error.code != 'SOURCE_DNS') {
+        // Only retry this series and stream on the existing Bechi relay.
+        // A verification, a refusal or Retry-After must stay with the provider.
+        final serverFailure =
+            providerSeries &&
+            (error.code == 'SOURCE_SERVER' ||
+                error.code == 'SOURCE_UNAVAILABLE' &&
+                    error.status >= 500 &&
+                    error.status < 600);
+        if (!serverFailure && error.code != 'SOURCE_DNS') {
           if (!const {
             'SOURCE_NO_RESPONSE',
             'SOURCE_CONNECTION',
@@ -355,7 +363,11 @@ class NativeSourceSession {
         await _hosted!.close();
         _hosted = null;
         scope.check();
-        onStatus('Esta rede não localizou a SuperFlix. Conectando pelo Bechi…');
+        onStatus(
+          serverFailure
+              ? 'Falha na SuperFlix. Abrindo o mesmo episódio pelo Bechi…'
+              : 'Esta rede não localizou a SuperFlix. Conectando pelo Bechi…',
+        );
         p = jsonMap(await _request('playback/$_stream'));
         final raw = Uri.tryParse('${p['url']}');
         final origin = Uri.parse(api.origin);
