@@ -82,7 +82,7 @@ Future<void> showControls(
     return state != null &&
         state.mediaLoaded &&
         !state.busy &&
-        !state.player.state.buffering &&
+        (!state.player.state.playing || !state.player.state.buffering) &&
         state.error == null;
   });
   final state = key.currentState!;
@@ -390,6 +390,37 @@ void main() {
             (player.state.position - paused).inMilliseconds.abs(),
             lessThan(250),
           );
+          Future<void> recordTracks(String phase) async {
+            final state = key.currentState!;
+            final values = {
+              'audio': state.audioTracks.length,
+              'subtitle': state.subtitleTracks.length,
+              'buffering': player.state.buffering,
+              'completed': player.state.completed,
+              'position_ms': player.state.position.inMilliseconds,
+              'duration_ms': player.state.duration.inMilliseconds,
+              'native_count': await native.getProperty('track-list/count'),
+              'native_eof': await native.getProperty('eof-reached'),
+            };
+            outcome[phase] = values;
+            debugPrint(
+              'NATIVE_TEST_TRACKS ${source.id} $phase ${jsonEncode(values)}',
+            );
+          }
+
+          // Check the same menu before and after seeking so a decoder losing
+          // its tracks cannot be confused with a missing or hidden UI button.
+          stage('languages-before-seek');
+          await recordTracks('before_seek');
+          await showControls(tester, key, 'player-languages');
+          await tester.tap(find.byKey(const Key('player-languages')));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.text('Legendas'), findsOneWidget);
+          expect(find.text('Desativadas'), findsOneWidget);
+          Navigator.of(tester.element(find.text('Legendas'))).pop();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull);
+          outcome['languages_before_seek'] = true;
           stage('seek-forward');
           await key.currentState!.seek(const Duration(seconds: 3));
           await until(
@@ -519,12 +550,15 @@ void main() {
             await key.currentState!.togglePlayback();
           }
           await until(tester, () => !player.state.playing);
+          await tester.pump(const Duration(milliseconds: 400));
+          await recordTracks('after_seek');
           await showControls(tester, key, 'player-languages');
           stage('languages');
           await tester.tap(find.byKey(const Key('player-languages')));
           await tester.pump(const Duration(milliseconds: 400));
           expect(find.text('Legendas'), findsOneWidget);
           expect(find.text('Desativadas'), findsOneWidget);
+          outcome['languages_after_seek'] = true;
           if (source.id == 'codec-hevc') {
             await key.currentState!.togglePlayback();
             await until(tester, () => player.state.playing);
