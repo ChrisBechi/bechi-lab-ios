@@ -9,6 +9,33 @@ import 'protected_player.dart';
 const _audioChannel = MethodChannel('app.bechiflix.native/audio');
 final _audioLeases = <Player, String>{};
 
+/// Wait for the MP4 index before asking C7 for a range near the end of a file.
+/// A position from Media.start alone does not mean a frame has been decoded.
+Future<void> resumeC7({
+  required Duration position,
+  required Duration Function() duration,
+  required Future<void> Function(Duration) seek,
+  required Future<void> Function() play,
+  required bool Function() active,
+  required CancelScope scope,
+}) async {
+  final clock = Stopwatch()..start();
+  while (active() && duration() <= Duration.zero) {
+    if (clock.elapsed >= const Duration(seconds: 20)) {
+      throw const ApiFailure(
+        'SOURCE_TIMEOUT',
+        'A C7 demorou a abrir o vídeo para retomar.',
+      );
+    }
+    await scope.delay(const Duration(milliseconds: 100));
+  }
+  scope.check();
+  if (!active()) return;
+  if (position > Duration.zero && position < duration()) await seek(position);
+  scope.check();
+  if (active()) await play();
+}
+
 /// media_kit clears its subtitle text before assigning sid. If mpv already
 /// selected that track through `auto`, it emits no new text event for the same
 /// cue. Keep the active cue intact when selecting the already active track.

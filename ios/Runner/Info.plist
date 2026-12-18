@@ -27,7 +27,12 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Conectar ao seu PC para acessar o catálogo e reproduzir vídeos pelo servidor local do Bechi Flix.</string>
+	<string>Encontrar TVs na sua rede para transmitir vídeos e conectar ao computador que hospeda seu catálogo local.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+		<string>_CC1AD845._googlecast._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

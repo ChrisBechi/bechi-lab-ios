@@ -18,6 +18,8 @@ class PlaybackRecovery {
 
 class PersonalRecoveryCodes {
   static bool transient(ApiFailure e) =>
+      e.status != 429 &&
+      e.code != 'SOURCE_WAIT' &&
       !RegExp(
         r'VERIFICATION|CAPTCHA|DRM|CREDENTIAL|CANCELLED|UNAVAILABLE|ACCESS|FORMAT',
       ).hasMatch(e.code) &&
@@ -29,6 +31,5 @@ class PersonalRecoveryCodes {
             'MEDIA_PREPARING',
             'LIVE_CONNECTION',
           ].contains(e.code) ||
-          e.status == 429 ||
           [502, 503, 504].contains(e.status));
 }

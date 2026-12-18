@@ -84,32 +84,44 @@ class HostedSource {
       final status = e.details is Map
           ? ((e.details as Map)['http_status'] as num?)?.toInt()
           : null;
-      throw ApiFailure(e.code, switch (e.code) {
-        'SOURCE_DNS' => 'A rede não conseguiu localizar o endereço da fonte.',
-        'SOURCE_CONNECTION' => 'Não foi possível conectar à fonte de vídeo.',
-        'SOURCE_TLS' => 'A conexão segura com a fonte falhou.',
-        'SOURCE_ACCESS' => 'A fonte recusou o acesso ao episódio.',
-        'SOURCE_AUTHORIZATION' => 'A fonte não autorizou a reprodução.',
-        'SOURCE_WAIT' => 'A fonte pediu uma pausa. Tente novamente mais tarde.',
-        'SOURCE_SERVER' => 'O servidor da fonte falhou ao preparar o vídeo.',
-        'SOURCE_NOT_FOUND' => 'O episódio não está disponível nesta fonte.',
-        'SOURCE_UNAVAILABLE' =>
-          status == null
-              ? 'A fonte está indisponível. Tente novamente em instantes.'
-              : 'A página da fonte respondeu HTTP $status. Tente novamente em instantes.',
-        'SOURCE_TIMEOUT' => 'A fonte demorou a responder. Tente novamente.',
-        'SOURCE_READ_NETWORK' =>
-          'A conexão com o arquivo de vídeo foi interrompida. Tente novamente.',
-        'SOURCE_READ_TIMEOUT' =>
-          'O arquivo de vídeo demorou a responder. Tente novamente.',
-        'SOURCE_READ_CONTEXT' =>
-          'A página da fonte foi atualizada durante a abertura. Tente novamente.',
-        'SOURCE_LOADER' =>
-          'O carregador de vídeo desta fonte não está disponível no aparelho.',
-        'SOURCE_NO_RESPONSE' =>
-          'A página de reprodução não respondeu no iPhone em 45 segundos. Verifique a conexão e tente novamente.',
-        _ => 'A fonte não concluiu a preparação. Tente novamente.',
-      }, status: status ?? 0);
+      final retry = e.details is Map ? (e.details as Map)['retry_after'] : null;
+      throw ApiFailure(
+        e.code,
+        switch (e.code) {
+          'SOURCE_DNS' => 'A rede não conseguiu localizar o endereço da fonte.',
+          'SOURCE_CONNECTION' => 'Não foi possível conectar à fonte de vídeo.',
+          'SOURCE_TLS' => 'A conexão segura com a fonte falhou.',
+          'SOURCE_ACCESS' => 'A fonte recusou o acesso ao episódio.',
+          'SOURCE_AUTHORIZATION' => 'A fonte não autorizou a reprodução.',
+          'SOURCE_WAIT' =>
+            'A fonte pediu uma pausa. Tente novamente mais tarde.',
+          'SOURCE_SERVER' => 'O servidor da fonte falhou ao preparar o vídeo.',
+          'SOURCE_NOT_FOUND' => 'O episódio não está disponível nesta fonte.',
+          'SOURCE_UNAVAILABLE' =>
+            status == null
+                ? 'A fonte está indisponível. Tente novamente em instantes.'
+                : 'A página da fonte respondeu HTTP $status. Tente novamente em instantes.',
+          'SOURCE_TIMEOUT' => 'A fonte demorou a responder. Tente novamente.',
+          'SOURCE_READ_NETWORK' =>
+            'A conexão com o arquivo de vídeo foi interrompida. Tente novamente.',
+          'SOURCE_READ_TIMEOUT' =>
+            'O arquivo de vídeo demorou a responder. Tente novamente.',
+          'SOURCE_READ_CONTEXT' =>
+            'A página da fonte foi atualizada durante a abertura. Tente novamente.',
+          'SOURCE_LOADER' =>
+            'O carregador de vídeo desta fonte não está disponível no aparelho.',
+          'SOURCE_NO_RESPONSE' =>
+            'A página de reprodução não respondeu em 45 segundos. Verifique a conexão e tente novamente.',
+          _ => 'A fonte não concluiu a preparação. Tente novamente.',
+        },
+        status: status ?? 0,
+        retryAfter:
+            e.code == 'SOURCE_WAIT' &&
+                (status == 429 ||
+                    status == 503 && retry is String && retry.isNotEmpty)
+            ? sourceWait(retry is String ? retry : null)
+            : null,
+      );
     }
   }
 
@@ -232,6 +244,7 @@ class HostedSource {
       canShowSource = phase == 'waiting';
       onStatus?.call(switch (phase) {
         'waiting' => 'Aguardando a fonte liberar o vídeo…',
+        'byse_play' => 'Toque em reproduzir para iniciar o vídeo.',
         'human' => 'Confirmação humana necessária na fonte.',
         'retrying_limit' => 'Aguardando o prazo solicitado pela fonte…',
         'retrying' => 'Falha temporária na fonte. Tentando novamente…',

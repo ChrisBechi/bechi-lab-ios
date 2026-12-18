@@ -33,19 +33,49 @@ class NativePlayback {
 class NativeSourceSession {
   NativeSourceSession(
     this.api,
-    this.source, {
+    SourceCase initialSource, {
     required this.onStatus,
     this.onTorrentStatus,
     this.lookupFailed = _lookupFailed,
     this.pollInterval = const Duration(seconds: 2),
     this.preparationTimeout = const Duration(minutes: 4),
     this.useWidevine,
-  }) {
+  }) : _preference = initialSource,
+       _source = initialSource {
     _unregister = api.trackSession(close);
   }
   void Function()? _unregister;
   final BechiApi api;
-  final SourceCase source;
+  SourceCase _preference, _source;
+  SourceCase get source => _source;
+  SourceCase get preferredSource => _preference;
+  Map<String, dynamic>? _episode;
+  List<SourceCase> get alternatives {
+    final episode = _episode;
+    if (episode == null || _closed) return const [];
+    return [
+      for (final stream in episodeStreams(episode))
+        if (stream['id'] != _stream &&
+            (stream['source_type'] == 'sbt') == (source.sourceType == 'sbt'))
+          SourceCase.fromStream(
+            stream,
+            title: source.example,
+            slug: source.slug,
+            season: source.season,
+            episode: source.episode,
+          ),
+    ];
+  }
+
+  bool preferAlternative(String id) {
+    final selected = alternatives
+        .where((value) => value.preferredStreamId == id)
+        .firstOrNull;
+    if (selected == null) return false;
+    _preference = selected;
+    return true;
+  }
+
   void Function(String) onStatus;
   void Function(Map<String, dynamic>?)? onTorrentStatus;
   Map<String, dynamic>? torrentStatus;
@@ -96,6 +126,7 @@ class NativeSourceSession {
   Map<String, dynamic>? _torrentEpisode;
   NativePlayback? current;
   String? get activeStreamId => _stream;
+  String? get activeTorrentId => _closed ? null : _torrent;
   bool get canShowSource => _hosted?.canShowSource == true;
   Future<void> showSource() async => _hosted?.showSource();
 
@@ -192,22 +223,40 @@ class NativeSourceSession {
         seasons = jsonRows(await _request('titles/$_titleId/seasons'));
       }
     }
-    if (source.sourceType == 'torrent') return _openTorrent(streamId);
     Map<String, dynamic>? stream;
-    if (streamId != null) {
-      final allowed = seasons
-          .expand((s) => jsonRows(s['episodes']))
-          .map((e) => selectSource(source, jsonRows(e['streams'])))
-          .whereType<Map<String, dynamic>>();
-      stream = allowed.where((s) => s['id'] == streamId).firstOrNull;
-    } else if (title['kind'] == 'series') {
-      final season = seasons
-          .where((v) => v['season_number'] == source.season)
-          .firstOrNull;
-      final episode = jsonRows(
-        season?['episodes'],
-      ).where((v) => v['episode_number'] == source.episode).firstOrNull;
-      stream = selectSource(source, jsonRows(episode?['streams']));
+    if (title['kind'] == 'series') {
+      for (final season in seasons) {
+        for (final episode in jsonRows(season['episodes'])) {
+          if (streamId == null &&
+              (season['season_number'] != source.season ||
+                  episode['episode_number'] != source.episode)) {
+            continue;
+          }
+          final choice = episodeStreamFor(preferredSource, episode);
+          if (choice == null ||
+              (streamId != null && choice['id'] != streamId)) {
+            continue;
+          }
+          stream = choice;
+          _episode = episode;
+          if (streamId != null ||
+              (choice['source_type'] ?? 'media_server') != source.sourceType ||
+              (source.preferredStreamId != null &&
+                  source.preferredStreamId != choice['id'])) {
+            _source = SourceCase.fromStream(
+              choice,
+              title: preferredSource.example,
+              slug: preferredSource.slug,
+              season: season['season_number'] ?? 1,
+              episode: episode['episode_number'] ?? 1,
+            );
+          }
+          break;
+        }
+        if (stream != null) break;
+      }
+    } else if (source.sourceType == 'torrent') {
+      return _openTorrent(null);
     } else {
       stream = selectSource(source, jsonRows(title['streams']));
     }
@@ -217,7 +266,14 @@ class NativeSourceSession {
         'A fonte selecionada não está disponível neste título.',
       );
     }
+    if (_stream != null && _stream != stream['id']) {
+      position = duration = Duration.zero;
+      torrentStatus = null;
+      onTorrentStatus?.call(null);
+    }
     _stream = '${stream['id']}';
+    if (source.sourceType == 'torrent') return _openTorrent(_stream);
+    _torrentEpisode = null;
     // The PC still prepares SuperFlix locally. Tokyvideo's web player is
     // HTML in both modes and must never be passed to libmpv.
     final nativeDelivery =
@@ -319,6 +375,13 @@ class NativeSourceSession {
             break;
           } on ApiFailure catch (error) {
             scope.check();
+            if (!abyss &&
+                !byse &&
+                error.code == 'SOURCE_WAIT' &&
+                (error.status == 429 || error.retryAfter != null)) {
+              await _waitForSuperflix(error, DateTime.now());
+              continue;
+            }
             if (!abyss ||
                 attempt > 0 ||
                 !const {
@@ -402,21 +465,37 @@ class NativeSourceSession {
       }
       url = api.mediaUri('${p['url']}');
     }
-    if (source.id.startsWith('superflix-') &&
-        url.path.startsWith('/api/v1/superflix/start/')) {
-      try {
-        await _prepareSuperflix(url);
-      } catch (_) {
-        unawaited(_releaseSuperflix());
-        rethrow;
-      }
+    // Rede Canais can also return the signed SuperFlix relay (BR 1).
+    // Its start endpoint is a redirect and may actually deliver an MP4.
+    final relay = url.path.startsWith('/api/v1/superflix/start/');
+    if (relay) {
+      final media = await _openSuperflix(url, _stream!);
+      p = {...p, 'url': media.toString()};
     }
     if (seasons.isNotEmpty) {
       p = {...p, 'next_stream_id': nextStreamId(_stream!)};
     }
-    if (source.id == 'nflix') {
+    final dood = RegExp(
+      r'^DoodStream\b',
+      caseSensitive: false,
+    ).hasMatch('${stream['name'] ?? source.name}');
+    if (!relay &&
+        (source.id == 'nflix' || dood) &&
+        ['http', 'https'].contains(url.scheme) &&
+        url.origin == api.origin) {
       onStatus('Preparando o vídeo na origem…');
-      await api.prepareMedia(Uri.parse('${p['url']}'), scope: scope);
+      try {
+        await api.prepareMedia(url, scope: scope);
+      } on ApiFailure catch (error) {
+        await _releaseOwned();
+        scope.check();
+        if (!dood || ![502, 503, 504].contains(error.status)) rethrow;
+        throw ApiFailure(
+          'SOURCE_UNAVAILABLE',
+          'A DoodStream não respondeu. Tente mais tarde ou escolha outra fonte.',
+          status: error.status,
+        );
+      }
     }
     SbtFairPlay? fairplay;
     SbtWidevine? widevine;
@@ -523,6 +602,58 @@ class NativeSourceSession {
     );
   }
 
+  Future<Uri> _openSuperflix(Uri start, String id) async {
+    if (!['http', 'https'].contains(start.scheme) ||
+        start.origin != api.origin ||
+        start.userInfo.isNotEmpty ||
+        start.hasFragment ||
+        start.path != '/api/v1/superflix/start/$id/index.m3u8' ||
+        start.queryParametersAll.length != 2 ||
+        !['exp', 'sig'].every(
+          (k) =>
+              start.queryParametersAll[k]?.length == 1 &&
+              start.queryParameters[k]!.isNotEmpty,
+        )) {
+      throw const ApiFailure(
+        'SOURCE_DELIVERY',
+        'O endereço deste episódio é inválido.',
+      );
+    }
+    for (;;) {
+      scope.check();
+      try {
+        await _prepareSuperflix(start);
+        scope.check();
+        onStatus('Conferindo o formato do vídeo…');
+        return await api.prepareSuperflixMedia(start, id, scope);
+      } catch (error) {
+        final now = DateTime.now();
+        await _releaseSuperflix();
+        scope.check();
+        if (error is! ApiFailure || error.status != 429) rethrow;
+        await _waitForSuperflix(error, now);
+      }
+    }
+  }
+
+  Future<void> _waitForSuperflix(ApiFailure error, DateTime received) async {
+    _deadline?.cancel();
+    final end = received.add(error.retryAfter ?? sourceWait(null));
+    for (;;) {
+      scope.check();
+      final remaining = end.difference(DateTime.now()).inMilliseconds;
+      if (remaining <= 0) break;
+      final seconds = (remaining + 999) ~/ 1000;
+      onStatus(
+        'A SuperFlix pediu uma pausa. Nova tentativa automática em $seconds s…',
+      );
+      await scope.delay(Duration(milliseconds: min(remaining, 1000)));
+    }
+    _timedOut = false;
+    _deadline = Timer(preparationTimeout, () => _timedOut = true);
+    onStatus('Preparando o mesmo episódio na SuperFlix…');
+  }
+
   Future<void> _prepareSuperflix(Uri media) async {
     final parts = media.path.split('/');
     _superflixPath =
@@ -571,6 +702,15 @@ class NativeSourceSession {
         onStatus('O servidor do Bechi não respondeu. Repetindo a consulta…');
         await scope.delay(pollInterval * retries);
         continue;
+      }
+      final wait = int.tryParse('${state['retry_after_seconds']}') ?? 0;
+      if (wait > 0) {
+        throw ApiFailure(
+          'SUPERFLIX_PAUSE',
+          'A SuperFlix pediu uma pausa.',
+          status: 429,
+          retryAfter: sourceWait('$wait'),
+        );
       }
       if (state['ready'] == true) break;
       if (state['needsAction'] == true ||
@@ -738,13 +878,6 @@ class NativeSourceSession {
           final playback = jsonMap(
             await _request('torrent/sessions/$_torrent/playback'),
           );
-          final next = _torrentEpisode == null
-              ? null
-              : seasons
-                    .expand((s) => jsonRows(s['episodes']))
-                    .skipWhile((e) => e['id'] != _torrentEpisode!['id'])
-                    .skip(1)
-                    .firstOrNull;
           current = _playback({
             ...playback,
             'position_ms': resume,
@@ -754,7 +887,7 @@ class NativeSourceSession {
               'episode_name': _torrentEpisode!['name'],
               'episode_number': _torrentEpisode!['episode_number'],
               'season_number': _torrentEpisode!['season_number'],
-              'next_stream_id': jsonMap(next?['online_source'])['stream_id'],
+              'next_stream_id': nextStreamId(_stream!),
             },
           });
           _deadline?.cancel();
@@ -1002,7 +1135,7 @@ class NativeSourceSession {
   String? nextStreamId(String streamId) {
     final available = seasons
         .expand((s) => jsonRows(s['episodes']))
-        .map((e) => selectSource(source, jsonRows(e['streams'])))
+        .map((e) => episodeStreamFor(preferredSource, e))
         .whereType<Map<String, dynamic>>()
         .toList();
     final index = available.indexWhere((s) => s['id'] == streamId);

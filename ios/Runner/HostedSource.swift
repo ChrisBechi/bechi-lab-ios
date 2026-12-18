@@ -14,6 +14,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
   private var retryWork: DispatchWorkItem?
   private var awaitingSourceResponse: String?
   private var verification: UINavigationController?
+  private var inlineByse: UIView?
   private var channel: FlutterMethodChannel?
   private var reusable = false
   private var sourceValidated = false
@@ -52,6 +53,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       let retainedFrame = reusable && target["root"] as? String == root ? framesForRoot(root) : nil
       awaitingSourceResponse = nil
       retryWork?.cancel(); retryWork = nil; responseRetries = HostedResponseRetries()
+      if inlineByse != nil { dismissVerification() }
       reusable = false; sourceValidated = false
       pending?(FlutterError(code: "SOURCE_REPLACED", message: "A solicitação da fonte mudou.", details: nil))
       pending = result; target = config; frames.removeAll(); timeout?.cancel(); startedAt = Date()
@@ -194,7 +196,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     loadSourceShell()
   }
   private func attachHidden() {
-    guard verification == nil else { return }
+    guard verification == nil, inlineByse == nil else { return }
     guard let view = web, let root = rootController(), let parent = root.view.superview else {
       diagnostic("surface_missing", ["root_available": rootController() != nil]); return
     }
@@ -202,7 +204,37 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     view.isUserInteractionEnabled = false; parent.insertSubview(view, belowSubview: root.view)
     diagnostic("surface", ["attached": view.window != nil, "width": Int(view.bounds.width), "height": Int(view.bounds.height)])
   }
+  // Keep the existing provider document in the player. The Flutter header
+  // (including Back) remains accessible and the user taps the real Play button.
+  private func showByseInline() {
+    guard target["kind"] as? String == "byse", pending != nil, inlineByse == nil,
+          verification == nil, let view = web, let root = rootController() else { return }
+    let container = UIView()
+    container.backgroundColor = .black
+    container.clipsToBounds = true
+    container.translatesAutoresizingMaskIntoConstraints = false
+    root.view.addSubview(container)
+    let guide = root.view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      container.topAnchor.constraint(equalTo: guide.topAnchor, constant: 74),
+      container.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+      container.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+      container.bottomAnchor.constraint(equalTo: guide.bottomAnchor)
+    ])
+    root.view.layoutIfNeeded()
+    inlineByse = container
+    view.frame = container.bounds
+    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.isUserInteractionEnabled = true
+    container.addSubview(view)
+    channel?.invokeMethod("phase", arguments: ["epoch": target["epoch"] ?? "", "phase": "byse_play"])
+    diagnostic("byse_inline")
+  }
   private func showVerification(manual: Bool = false) {
+    if target["kind"] as? String == "byse" {
+      showByseInline()
+      return
+    }
     guard verification == nil, pending != nil, let view = web, let root = rootController() else { return }
     awaitingSourceResponse = nil
     pausePreparationTimeout()
@@ -229,6 +261,12 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     presenter.present(navigation, animated: true)
   }
   private func dismissVerification() {
+    if let container = inlineByse {
+      inlineByse = nil
+      container.removeFromSuperview()
+      attachHidden()
+      return
+    }
     guard let screen = verification else { return }; verification = nil
     screen.dismiss(animated: false) { [weak self] in self?.attachHidden() }
   }
@@ -253,6 +291,14 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     }
     if type == "loaded" {
       diagnostic("document_loaded", ["scope": root ? "root" : "player"])
+      if isByseDocument(url) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+          guard let self = self, self.target["epoch"] as? String == epoch,
+                self.pending != nil, self.retryWork == nil, !self.sourceValidated else { return }
+          self.showByseInline()
+        }
+        return
+      }
       if root {
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
           guard let self = self, self.target["epoch"] as? String == epoch, self.pending != nil,
@@ -269,7 +315,14 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
       if pending != nil && timeout == nil { resumePreparationTimeout(reset: true) }
       return
     }
-    if type == "failure", let code = data["code"] as? String, code.range(of: "^SOURCE_[A-Z_]+$", options: .regularExpression) != nil { finishFailure(code); return }
+    if type == "failure", let code = data["code"] as? String, code.range(of: "^SOURCE_[A-Z_]+$", options: .regularExpression) != nil {
+      if code == "SOURCE_WAIT", root, target["kind"] as? String == "superflix",
+         let status = data["http_status"] as? Int, [429, 503].contains(status) {
+        let retry = String((data["retry_after"] as? String ?? "").prefix(80))
+        finishFailure(code, details: ["http_status": status, "retry_after": retry])
+      } else { finishFailure(code) }
+      return
+    }
     guard type == "ready", player, let value = data["url"] as? String, let media = URL(string: value), safeMedia(media), let key = data["document"] as? String,
           let variants = data["variants"] as? [[String: Any]], !variants.isEmpty, variants.count <= 12 else { return }
     timeout?.cancel(); timeout = nil; dismissVerification()
@@ -320,6 +373,13 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     if challenge {
       // The real widget requests interaction separately if a tap is required.
       decisionHandler(.allow)
+      return
+    }
+    let retryHeader = response.value(forHTTPHeaderField: "Retry-After")
+    if target["kind"] as? String == "superflix",
+       response.statusCode == 429 || (response.statusCode == 503 && retryHeader != nil) {
+      decisionHandler(.cancel)
+      finishFailure("SOURCE_WAIT", details: ["http_status": response.statusCode, "retry_after": retryHeader ?? ""])
       return
     }
     if verification == nil,

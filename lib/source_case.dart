@@ -29,6 +29,37 @@ class SourceCase {
   final List<LiveFeed> liveFeeds;
   final List<Map<String, dynamic>> programs;
   bool get isLive => liveId != null;
+
+  factory SourceCase.fromStream(
+    Map<String, dynamic> stream, {
+    required String title,
+    required String? slug,
+    required int season,
+    required int episode,
+  }) {
+    final name = stream['name']?.toString() ?? 'Principal';
+    final type = stream['source_type']?.toString() ?? 'media_server';
+    final id =
+        stream['superflix_browser'] == true ||
+            name.toLowerCase().startsWith('superflix')
+        ? 'superflix-catalog'
+        : name.toLowerCase().startsWith('c7')
+        ? 'c7'
+        : type == 'web_video'
+        ? 'nflix'
+        : type;
+    return SourceCase(
+      id,
+      name,
+      title,
+      type,
+      slug: slug,
+      season: season,
+      episode: episode,
+      preferredStreamId: stream['id'],
+      sourceOptionId: stream['source_option_id'],
+    );
+  }
 }
 
 const codecCases = [
@@ -225,6 +256,54 @@ Map<String, dynamic> jsonMap(dynamic value) =>
 List<Map<String, dynamic>> jsonRows(dynamic value) => value is List
     ? value.whereType<Map>().map((v) => Map<String, dynamic>.from(v)).toList()
     : [];
+List<Map<String, dynamic>> episodeStreams(Map<String, dynamic> episode) {
+  final online = episode['online_source'];
+  final onlineId = online is Map && online['available'] != false
+      ? online['stream_id']
+      : null;
+  final streams = jsonRows(episode['streams'])
+      .where(
+        (s) =>
+            s['available'] != false &&
+            s['kind'] != 'trailer' &&
+            s['id'] is String &&
+            (s['id'] as String).isNotEmpty &&
+            (s['source_type'] != 'torrent' || s['id'] == onlineId),
+      )
+      .toList();
+  if (onlineId is String &&
+      onlineId.isNotEmpty &&
+      !streams.any((s) => s['id'] == onlineId)) {
+    streams.add({'source_type': 'torrent', 'name': 'Online', 'id': onlineId});
+  }
+  return streams;
+}
+
+/// Keep the original choice wherever possible. Only the selected episode
+/// will request a playback session, even when browsing a different provider.
+Map<String, dynamic>? episodeStreamFor(
+  SourceCase preferred,
+  Map<String, dynamic> episode,
+) {
+  final streams = episodeStreams(episode);
+  final exact = streams
+      .where((s) => s['id'] == preferred.preferredStreamId)
+      .firstOrNull;
+  final same = streams
+      .where(
+        (s) =>
+            (s['source_type'] ?? 'media_server') == preferred.sourceType &&
+            (preferred.sourceType == 'torrent' || s['name'] == preferred.name),
+      )
+      .firstOrNull;
+  return exact ??
+      same ??
+      (preferred.preferredStreamId == null
+          ? selectSource(preferred, streams)
+          : null) ??
+      streams.firstOrNull;
+}
+
 Map<String, dynamic>? selectSource(
   SourceCase source,
   List<Map<String, dynamic>> streams,

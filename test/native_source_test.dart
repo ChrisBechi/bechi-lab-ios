@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
+import 'package:bechi_player_prototype/tv_cast.dart';
+import 'relay_fixture.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 
 class MemorySessionStore implements SessionStore {
@@ -403,7 +405,8 @@ void main() {
           if (p.endsWith('/playback')) {
             return {
               'data': {
-                'url': '$bechiOrigin/api/v1/torrent/sessions/$torrentId/file',
+                'url':
+                    '$bechiOrigin/api/v1/torrent/media/$torrentId/${"a" * 43}/video.mp4',
               },
             };
           }
@@ -429,7 +432,19 @@ void main() {
         pollInterval: Duration.zero,
       );
       try {
-        await session.open();
+        final magnet = await session.open();
+        final cast = TvVideo.fromPlayback(
+          magnet,
+          title: magnet.name,
+          origin: api.origin,
+          activeTorrentId: session.activeTorrentId,
+        );
+        expect(cast.uri.toString(), magnet.url);
+        expect(cast.mimeType, 'video/mp4');
+        expect(
+          calls.where((call) => call.endsWith('/torrent-session')),
+          hasLength(1),
+        );
         session.position = const Duration(seconds: 90);
         await session.heartbeat(seek: true);
         expect(heartbeats.last, containsPair('position_ms', 90000));
@@ -438,6 +453,7 @@ void main() {
         await session.close();
         api.dispose();
       }
+      expect(session.activeTorrentId, isNull);
       expect(calls.where((v) => v.startsWith('DELETE')), [
         'DELETE torrent/sessions/$torrentId',
       ]);
@@ -450,6 +466,7 @@ void main() {
     final api = BechiApi(
       store: MemorySessionStore(),
       transport: (m, p, b, s) async {
+        if (m == 'HEAD') return relayHead(p, streamId);
         if (p == 'titles/${source.slug}') {
           return {
             'data': {'id': titleId, 'kind': 'series'},
@@ -480,7 +497,7 @@ void main() {
       pollInterval: Duration.zero,
     );
     try {
-      expect((await session.open()).url, contains('/superflix/start/'));
+      expect((await session.open()).url, contains('/index.mp4?'));
     } finally {
       await session.close();
       api.dispose();

@@ -8,11 +8,28 @@ import 'personal_state.dart';
 import 'live_library.dart';
 
 class ApiFailure implements Exception {
-  const ApiFailure(this.code, this.message, {this.status = 0});
+  const ApiFailure(this.code, this.message, {this.status = 0, this.retryAfter});
   final String code, message;
   final int status;
+  final Duration? retryAfter;
   @override
   String toString() => message;
+}
+
+Duration sourceWait(String? value, {DateTime? now}) {
+  final text = value?.trim() ?? '';
+  final seconds = int.tryParse(text);
+  if (seconds != null && seconds >= 0) {
+    return Duration(seconds: seconds.clamp(1, 2147483647).toInt());
+  }
+  try {
+    final wait = HttpDate.parse(text).difference(now ?? DateTime.now());
+    return wait < const Duration(seconds: 1)
+        ? const Duration(seconds: 1)
+        : wait;
+  } catch (_) {
+    return const Duration(minutes: 5);
+  }
 }
 
 class CancelScope {
@@ -217,9 +234,32 @@ class BechiApi {
           _cookie = cookie.value;
         }
       }
+      if (response.statusCode == 429 && path.startsWith('superflix/')) {
+        final wait = sourceWait(response.headers.value('retry-after'));
+        await response.timeout(timeout).drain<void>();
+        scope?.check();
+        throw ApiFailure(
+          'SUPERFLIX_PAUSE',
+          'A SuperFlix pediu uma pausa.',
+          status: 429,
+          retryAfter: wait,
+        );
+      }
       if (method == 'HEAD') {
         await response.timeout(timeout).drain<void>();
         scope?.check();
+        if (response.statusCode == 307 && path.startsWith('superflix/start/')) {
+          return {
+            'data': {'location': response.headers.value('location')},
+          };
+        }
+        if (response.statusCode == 422 && path.startsWith('superflix/start/')) {
+          throw const ApiFailure(
+            'SUPERFLIX_AUDIO',
+            'Este episódio não está disponível dublado na SuperFlix.',
+            status: 422,
+          );
+        }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           throw ApiFailure(
             'SOURCE_HEAD',
@@ -228,7 +268,10 @@ class BechiApi {
           );
         }
         return {
-          'data': {'ready': true},
+          'data': {
+            'ready': true,
+            'type': response.headers.contentType?.mimeType,
+          },
         };
       }
       final bytes = <int>[];
@@ -327,6 +370,67 @@ class BechiApi {
       '${uri.path.substring('/api/v1/'.length)}?${uri.query}',
       scope: scope,
     );
+  }
+
+  Future<Uri> prepareSuperflixMedia(
+    Uri start,
+    String id,
+    CancelScope scope,
+  ) async {
+    const invalid = ApiFailure(
+      'SOURCE_DELIVERY',
+      'A SuperFlix não enviou uma mídia válida para este episódio.',
+    );
+    if (!['http', 'https'].contains(start.scheme) ||
+        start.origin != origin ||
+        start.userInfo.isNotEmpty ||
+        start.hasFragment ||
+        start.path != '/api/v1/superflix/start/$id/index.m3u8') {
+      throw invalid;
+    }
+    Future<Map<String, dynamic>> head(Uri u) async {
+      final result = await envelope(
+        '${u.path.substring('/api/v1/'.length)}?${u.query}',
+        method: 'HEAD',
+        scope: scope,
+        timeout: const Duration(seconds: 70),
+      );
+      scope.check();
+      return jsonMap(result['data']);
+    }
+
+    final raw = (await head(start))['location'];
+    if (raw is! String || raw.isEmpty) throw invalid;
+    final next = Uri.tryParse(raw);
+    if (next == null) throw invalid;
+    final url = start.resolveUri(next);
+    final parts = url.pathSegments;
+    if (!['http', 'https'].contains(url.scheme) ||
+        url.origin != origin ||
+        url.userInfo.isNotEmpty ||
+        url.hasFragment ||
+        parts.length != 7 ||
+        !url.path.startsWith('/api/v1/superflix/media/$id/') ||
+        !RegExp(r'^[a-f0-9]{32}$').hasMatch(parts[5]) ||
+        !['index.mp4', 'index.m3u8'].contains(parts.last) ||
+        url.queryParametersAll.length != 2 ||
+        !['exp', 'sig'].every(
+          (key) =>
+              url.queryParametersAll[key]?.length == 1 &&
+              url.queryParameters[key]!.isNotEmpty,
+        )) {
+      throw invalid;
+    }
+    final mime = (await head(url))['type'];
+    if (parts.last == 'index.mp4'
+        ? mime != 'video/mp4'
+        : ![
+            'application/vnd.apple.mpegurl',
+            'application/x-mpegurl',
+          ].contains(mime)) {
+      throw invalid;
+    }
+    return url;
   }
 
   Future<void> prepareMedia(Uri uri, {CancelScope? scope}) async {

@@ -107,7 +107,7 @@ class EpisodeSwipePreview extends StatelessWidget {
   );
 }
 
-/// Uses the same source-filtered episodes as the browser, including magnets.
+/// Uses the same playable episodes as the browser, including magnets.
 ({String? previous, String? next}) playerEpisodeNeighbors(
   List<PlayerEpisodeSeason> seasons,
   String? streamId,
@@ -121,7 +121,7 @@ class EpisodeSwipePreview extends StatelessWidget {
   );
 }
 
-/// One card per episode, retaining the source already selected in details.
+/// One card per playable episode, including seasons with other providers.
 List<PlayerEpisodeSeason> playerEpisodeSeasons(
   List<Map<String, dynamic>> seasons,
   SourceCase source,
@@ -129,10 +129,7 @@ List<PlayerEpisodeSeason> playerEpisodeSeasons(
   for (final season in seasons)
     PlayerEpisodeSeason((season['season_number'] as num?)?.toInt() ?? 1, [
       for (final ep in jsonRows(season['episodes']))
-        if ((source.sourceType == 'torrent'
-                ? jsonMap(ep['online_source'])['stream_id']
-                : selectSource(source, jsonRows(ep['streams']))?['id'])
-            case final String streamId)
+        if (episodeStreamFor(source, ep)?['id'] case final String streamId)
           PlayerEpisode(
             id: '${ep['id']}',
             streamId: streamId,
@@ -566,7 +563,9 @@ class PlayerEpisodeBrowserState extends State<PlayerEpisodeBrowser>
                 height: listHeight,
                 child: season.episodes.isEmpty
                     ? const Center(
-                        child: Text('Nenhum episódio disponível nesta fonte.'),
+                        child: Text(
+                          'Nenhum episódio disponível nesta temporada.',
+                        ),
                       )
                     : ListView.separated(
                         key: ValueKey('episode-cards-${season.number}'),

@@ -200,11 +200,11 @@ class _TitleDetailsState extends State<TitleDetails> {
       seasons.isEmpty ? [] : jsonRows(seasons[seasonIndex]['episodes']);
   List<Item> get sources {
     final ep = episodes.elementAtOrNull(episodeIndex);
+    if (ep != null) return episodeStreams(ep);
     final streams = jsonRows(
-      ep == null ? title['streams'] : ep['streams'],
+      title['streams'],
     ).where((s) => s['available'] != false && s['kind'] != 'trailer').toList();
-    if (ep == null &&
-        title['kind'] != 'series' &&
+    if (title['kind'] != 'series' &&
         selectMagnetOption(jsonRows(title['source_options'])) != null) {
       for (final option in jsonRows(
         title['source_options'],
@@ -215,13 +215,6 @@ class _TitleDetailsState extends State<TitleDetails> {
           'source_option_id': option['id'],
         });
       }
-    } else if (ep?['online_source'] is Map &&
-        !streams.any((s) => s['source_type'] == 'torrent')) {
-      streams.add({
-        'source_type': 'torrent',
-        'name': 'Online',
-        'id': jsonMap(ep!['online_source'])['stream_id'],
-      });
     }
     return streams;
   }
@@ -255,28 +248,12 @@ class _TitleDetailsState extends State<TitleDetails> {
   }
 
   SourceCase playbackSource() {
-    final stream = sources[sourceIndex];
-    final name = stream['name']?.toString() ?? 'Principal',
-        type = stream['source_type']?.toString() ?? 'media_server';
-    final id =
-        stream['superflix_browser'] == true ||
-            name.toLowerCase().startsWith('superflix')
-        ? 'superflix-catalog'
-        : name.toLowerCase().startsWith('c7')
-        ? 'c7'
-        : type == 'web_video'
-        ? 'nflix'
-        : type;
-    return SourceCase(
-      id,
-      name,
-      title['name'],
-      type,
+    return SourceCase.fromStream(
+      sources[sourceIndex],
+      title: title['name'],
       slug: title['slug'],
       season: seasons.elementAtOrNull(seasonIndex)?['season_number'] ?? 1,
       episode: episodes.elementAtOrNull(episodeIndex)?['episode_number'] ?? 1,
-      preferredStreamId: stream['id'],
-      sourceOptionId: stream['source_option_id'],
     );
   }
 

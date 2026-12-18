@@ -101,7 +101,10 @@
     const body = new URLSearchParams({video_id: String(row.ID), page_token: token, host: window.OWNER_CONTEXT_HOST || '', site: window.OWNER_CONTEXT_HOST || '', _token: window.CSRF_TOKEN || ''});
     const response = await fetch('/player/source', {method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {...window.sfEdgeHeaders(token), 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body, signal: AbortSignal.timeout(20000)});
     if (!response.ok) {
-      if (response.status === 429 || response.headers.has('retry-after')) throw Error('SOURCE_WAIT');
+      if (response.status === 429 || response.headers.has('retry-after')) {
+        throw Object.assign(Error('SOURCE_WAIT'), {http_status: response.status,
+          retry_after: (response.headers.get('retry-after') || '').slice(0, 80)});
+      }
       if (response.status >= 500 && response.status < 600) throw Error('SOURCE_SERVER');
       throw Error('SOURCE_AUTHORIZATION');
     }
@@ -126,7 +129,10 @@
       // This is the provider's human-verification gate, not a media control.
       // Present the real document for the person; never click or solve it.
       const gate = document.querySelector('.captcha-gate__intro');
-      if (!human && gate?.getClientRects().length) { human = true; post('human'); }
+      if (gate?.getClientRects().length) {
+        if (!human) { human = true; post('human'); }
+        return;
+      }
     }
     if (rootPage() && !busy && !failed && prepared !== target.epoch) {
       if (!target.movie && typeof window.renderEpisodes !== 'function' || target.movie && typeof window.fetchBootstrapOptions !== 'function') return;
@@ -140,7 +146,14 @@
           window.renderEpisodes(target.season);
         }
         if (await principal(requested)) prepared = requested.epoch;
-      } catch (error) { if (target.epoch === requested.epoch) { failed = true; post('failure', {code: /^SOURCE_[A-Z_]+$/.test(error.message) ? error.message : 'SOURCE_PREPARATION'}); } }
+      } catch (error) {
+        if (target.epoch === requested.epoch) {
+          failed = true;
+          const code = /^SOURCE_[A-Z_]+$/.test(error.message) ? error.message : 'SOURCE_PREPARATION';
+          post('failure', code === 'SOURCE_WAIT'
+            ? {code, http_status: error.http_status, retry_after: error.retry_after} : {code});
+        }
+      }
       finally { if (target.epoch === requested.epoch) busy = false; }
     }
     if (!playerPage() || sent === target.epoch || failed) return;

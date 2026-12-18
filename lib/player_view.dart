@@ -16,6 +16,8 @@ import 'playback_recovery.dart';
 import 'diagnostics.dart';
 import 'fairplay_player.dart';
 import 'widevine_player.dart';
+import 'tv_cast.dart';
+import 'tv_cast_dialog.dart';
 
 String? episodeAction(
   Map<String, dynamic>? data,
@@ -201,14 +203,20 @@ class NativePlayerPageState extends State<NativePlayerPage>
   final startup = Stopwatch();
   int? firstFrameMs;
   bool mediaLoaded = false;
+  TvSender? _castSender;
+  bool _onTV = false;
+  Uri? _qualityUri;
   final recovery = PlaybackRecovery();
   final diagnostics = PlaybackDiagnostics();
   bool userPaused = false, reporting = false;
   String errorCode = 'PLAYBACK';
   DateTime lastAdvance = DateTime.now();
   Duration checkpoint = Duration.zero;
+  Duration? pendingResume;
+  bool resumeRetried = false;
   Timer? stallTimer;
   Future<void> togglePlayback() async {
+    pendingResume = null;
     userPaused = player.state.playing;
     await player.playOrPause();
   }
@@ -257,7 +265,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
       final message = await diagnostics.send(
         widget.api,
         title: playback?.name ?? widget.source.example,
-        source: widget.source.name,
+        source: session.source.name,
         message: error ?? status,
         code: errorCode,
       );
@@ -311,7 +319,14 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.position.listen((v) {
-        if (closing) return;
+        if (closing || _onTV) return;
+        final resume = pendingResume;
+        if (resume != null) {
+          if (!mediaLoaded || v <= resume + const Duration(milliseconds: 200)) {
+            return;
+          }
+          pendingResume = null;
+        }
         if (v > checkpoint) lastAdvance = DateTime.now();
         if (mediaLoaded) checkpoint = v;
         session.position = v;
@@ -335,7 +350,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.duration.listen((v) {
-        if (closing) return;
+        if (closing || _onTV) return;
         session.duration = v;
         if (mounted) setState(() {});
       }),
@@ -355,8 +370,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.error.listen((message) {
-        if (mounted && !closing && !recovery.running) {
-          errorCode = 'PLAYBACK';
+        if (mounted && !closing && !_onTV && !recovery.running) {
+          final failedToOpen = message.toLowerCase().contains('failed to open');
+          errorCode = failedToOpen ? 'MEDIA_OPEN' : 'PLAYBACK';
           diagnostics.record('failure', code: errorCode);
           if (widget.source.isLive) {
             widget.api.live.note(
@@ -386,7 +402,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
           } else {
             setState(() {
               busy = false;
-              error = safeDiagnosticText(message);
+              error = failedToOpen
+                  ? 'Não foi possível abrir o vídeo pela fonte ${safeDiagnosticText(session.source.name)}. Tente novamente ou escolha outra fonte.'
+                  : safeDiagnosticText(message);
             });
             if (widget.source.isLive) {
               widget.api.live.note(
@@ -417,7 +435,13 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.completed.listen((completed) {
-        if (!mounted || closing || busy || !mediaLoaded) return;
+        if (!mounted ||
+            closing ||
+            busy ||
+            !mediaLoaded ||
+            _castSender != null) {
+          return;
+        }
         if (completed &&
             widget.api.preferences['autoplay_next'] != false &&
             playback?.metadata['next_stream_id'] is String) {
@@ -427,16 +451,31 @@ class NativePlayerPageState extends State<NativePlayerPage>
         }
       }),
     );
-    progressTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => unawaited(session.saveProgress()),
-    );
+    progressTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mediaLoaded && !busy && pendingResume == null && error == null) {
+        unawaited(session.saveProgress());
+      }
+    });
     stallTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!busy &&
-          !closing &&
-          mediaLoaded &&
-          !userPaused &&
-          player.state.buffering &&
+      if (_onTV ||
+          busy ||
+          closing ||
+          !mediaLoaded ||
+          userPaused ||
+          error != null) {
+        return;
+      }
+      final resume = pendingResume;
+      if (resume != null &&
+          !resumeRetried &&
+          DateTime.now().difference(lastAdvance) >=
+              const Duration(seconds: 10)) {
+        resumeRetried = true;
+        diagnostics.record('resume_retry');
+        unawaited(_retryC7Resume(resume, revision));
+        return;
+      }
+      if ((player.state.buffering || resume != null) &&
           DateTime.now().difference(lastAdvance) >
               const Duration(seconds: 25)) {
         lastAdvance = DateTime.now();
@@ -459,11 +498,33 @@ class NativePlayerPageState extends State<NativePlayerPage>
     unawaited(open());
   }
 
+  Future<void> _retryC7Resume(Duration resume, int generation) async {
+    try {
+      await player.seek(
+        resume > const Duration(seconds: 1)
+            ? resume - const Duration(seconds: 1)
+            : Duration.zero,
+      );
+      if (mounted &&
+          !closing &&
+          generation == revision &&
+          pendingResume == resume &&
+          !userPaused &&
+          !busy &&
+          error == null) {
+        await player.play();
+      }
+    } catch (_) {
+      // The existing bounded stall timer handles a failed recovery.
+    }
+  }
+
   Future<void> open({
     String? streamId,
     bool refresh = false,
     Duration? resumeAt,
     bool automatic = false,
+    bool returningFromTV = false,
   }) async {
     if (!automatic) {
       recovery.reset();
@@ -478,16 +539,23 @@ class NativePlayerPageState extends State<NativePlayerPage>
     startup.reset();
     startup.start();
     firstFrameMs = null;
+    pendingResume = null;
+    resumeRetried = false;
     mediaLoaded = false;
     setState(() {
       error = null;
       busy = true;
       audioChosen = false;
       subtitleSelection = 'no';
-      quality = 'Automática';
+      if (!returningFromTV) {
+        quality = 'Automática';
+        _qualityUri = null;
+      }
     });
     try {
-      final prepared = !_preparedConsumed && streamId == null && !refresh
+      final prepared = returningFromTV
+          ? playback
+          : !_preparedConsumed && streamId == null && !refresh
           ? widget.preparedSession?.current
           : null;
       _preparedConsumed = true;
@@ -501,7 +569,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
       if (!mounted || closing || current != revision) return;
       setState(() {
         playback = data;
-        _episodeSeasons = playerEpisodeSeasons(session.seasons, widget.source);
+        _episodeSeasons = playerEpisodeSeasons(
+          session.seasons,
+          session.preferredSource,
+        );
         if (data.isLive) {
           if (!liveFeeds.contains(selectedFeed)) liveFeeds.add(selectedFeed);
           final count = (data.metadata['source_count'] as num?)?.toInt() ?? 1;
@@ -529,6 +600,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
                 (widget.api.preferences['resume'] == false
                     ? null
                     : data.position);
+      final mediaUrl = _qualityUri?.toString() ?? data.url;
+      final headers = _qualityUri == null
+          ? data.headers
+          : widget.api.mediaHeaders(_qualityUri!);
       if (data.widevine != null) {
         final native = player.platform;
         if (native is! WidevinePlayer) {
@@ -555,9 +630,34 @@ class NativePlayerPageState extends State<NativePlayerPage>
           start: start,
           play: !userPaused,
         );
+      } else if (session.source.id == 'c7' &&
+          !userPaused &&
+          start != null &&
+          start > Duration.zero) {
+        pendingResume = checkpoint = session.position = start;
+        await player.open(Media(mediaUrl, httpHeaders: headers), play: false);
+        bool active() =>
+            mounted &&
+            current == revision &&
+            !closing &&
+            error == null &&
+            !userPaused;
+        await resumeC7(
+          position: start,
+          duration: () => player.state.duration,
+          seek: player.seek,
+          play: player.play,
+          active: active,
+          scope: session.scope,
+        );
+        if (!active()) return;
+        if (start >= player.state.duration) {
+          pendingResume = null;
+          checkpoint = session.position = Duration.zero;
+        }
       } else {
         await player.open(
-          Media(data.url, httpHeaders: data.headers, start: start),
+          Media(mediaUrl, httpHeaders: headers, start: start),
           play: !userPaused,
         );
       }
@@ -596,13 +696,47 @@ class NativePlayerPageState extends State<NativePlayerPage>
     if (id is String) await changeEpisode(id);
   }
 
+  Future<void> chooseAnotherSource() async {
+    final options = session.alternatives;
+    if (options.isEmpty || busy || closing) return;
+    final id = await _playerSheet<String>(
+      context: context,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: const Text('Trocar fonte'),
+            trailing: CloseButton(onPressed: () => Navigator.pop(ctx)),
+          ),
+          for (final option in options)
+            ListTile(
+              title: Text(option.name),
+              leading: const Icon(Icons.play_circle_outline),
+              onTap: () => Navigator.pop(ctx, option.preferredStreamId),
+            ),
+        ],
+      ),
+    );
+    if (id == null ||
+        !mounted ||
+        closing ||
+        busy ||
+        !session.preferAlternative(id)) {
+      return;
+    }
+    await changeEpisode(id);
+  }
+
   Future<void> changeEpisode(String id) async {
     if (busy || closing) return;
+    pendingResume = null;
     setState(() {
       busy = true;
+      error = null;
+      playback = null;
       status = 'Preparando o episódio…';
     });
-    unawaited(session.saveProgress());
+    if (mediaLoaded) unawaited(session.saveProgress());
     try {
       await player.stop().timeout(const Duration(seconds: 2));
     } catch (_) {
@@ -613,6 +747,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
 
   Future<void> seek(Duration value) async {
     if (playback?.isLive == true) return;
+    pendingResume = null;
     final duration = player.state.duration.inMilliseconds;
     if (duration <= 0) return;
     final target = Duration(
@@ -651,6 +786,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     hideTimer?.cancel();
     progressTimer?.cancel();
     stallTimer?.cancel();
+    await _closeSender();
     // Close the source on Back, even if stopping the native decoder stalls.
     // close() also saves the current position and releases server leases.
     unawaited(session.close());
@@ -677,6 +813,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     hideTimer?.cancel();
     progressTimer?.cancel();
     stallTimer?.cancel();
+    unawaited(_closeSender());
     for (final subscription in subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -721,6 +858,117 @@ class NativePlayerPageState extends State<NativePlayerPage>
       menuOpen = false;
       if (mounted && !closing) scheduleHide();
     });
+  }
+
+  Future<void> _closeSender() async {
+    final sender = _castSender;
+    _castSender = null;
+    if (sender == null) return;
+    try {
+      await sender.close().timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // A TV that left the network must not trap the user in the player.
+    }
+  }
+
+  Future<void> _cast(String label) async {
+    final data = playback;
+    if (data == null || _castSender != null || closing || busy || menuOpen) {
+      return;
+    }
+    final generation = revision;
+    late final TvVideo video;
+    try {
+      video = TvVideo.fromPlayback(
+        data,
+        title: label,
+        origin: widget.api.origin,
+        activeTorrentId: session.activeTorrentId,
+        variant: _qualityUri,
+        variantHeaders: _qualityUri == null
+            ? null
+            : widget.api.mediaHeaders(_qualityUri!),
+      );
+    } on CastFailure catch (e) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+
+    final sender = GoogleTvSender();
+    _castSender = sender;
+    bool active() =>
+        mounted &&
+        !closing &&
+        generation == revision &&
+        identical(_castSender, sender);
+    var completed = false;
+    Future<void>? releasing;
+    try {
+      completed =
+          await _playerSheet<bool>(
+            context: context,
+            builder: (_) => TvCastDialog(
+              video: video,
+              sender: sender,
+              duration: session.duration,
+              takeOver: () async {
+                if (!active() || busy || error != null || !mediaLoaded) {
+                  throw const CastFailure(
+                    'O vídeo foi alterado. Tente transmitir novamente.',
+                  );
+                }
+                final start = (
+                  position: pendingResume ?? player.state.position,
+                  playing: !userPaused && !player.state.completed,
+                );
+                userPaused = !start.playing;
+                pendingResume = null;
+                checkpoint = session.position = start.position;
+                _onTV = true;
+                // Do not make two media requests, even when casting during a seek.
+                releasing = player.stop().timeout(const Duration(seconds: 4));
+                await releasing;
+                return start;
+              },
+              onPosition: (position) {
+                if (active()) checkpoint = session.position = position;
+              },
+              onSeek: () {
+                if (active() && session.activeTorrentId != null) {
+                  unawaited(session.heartbeat(seek: true));
+                }
+              },
+              onPlaying: (playing) {
+                if (active()) userPaused = !playing;
+              },
+            ),
+          ) ??
+          false;
+    } finally {
+      await _closeSender();
+      if (releasing != null) {
+        try {
+          await releasing;
+        } catch (_) {
+          /* Resume below. */
+        }
+      }
+      final restore = _onTV && mounted && !closing && revision == generation;
+      _onTV = false;
+      if (restore) {
+        if (completed) {
+          await leave();
+        } else {
+          await open(
+            automatic: true,
+            returningFromTV: true,
+            resumeAt: checkpoint,
+          );
+        }
+      }
+    }
   }
 
   Future<void> chooseQuality() async {
@@ -768,6 +1016,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     }
     final u = Uri.tryParse('${picked['url']}');
     if (u == null || !session.acceptsMediaUri(u)) return;
+    pendingResume = null;
     setState(() => busy = true);
     final position = player.state.position;
     final wasPlaying = player.state.playing;
@@ -782,7 +1031,12 @@ class NativePlayerPageState extends State<NativePlayerPage>
         ),
         play: wasPlaying,
       );
-      if (mounted) setState(() => quality = '${picked['label']}');
+      if (mounted) {
+        setState(() {
+          _qualityUri = prepared;
+          quality = '${picked['label']}';
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() => error = 'Não foi possível mudar a qualidade.');
@@ -1117,6 +1371,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
         playback?.name ??
         widget.source.example;
     final epLabel = [
+      if (data == null &&
+          session.activeStreamId != null &&
+          session.seasons.isNotEmpty)
+        'T${session.source.season} · E${session.source.episode}',
       if (data?['season_number'] != null) 'T${data!['season_number']}',
       if (data?['episode_number'] != null) 'E${data!['episode_number']}',
       if (data?['episode_name'] != null) '${data!['episode_name']}',
@@ -1356,7 +1614,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                   title: title,
                                   episode: epLabel,
                                   connection:
-                                      widget.source.sourceType == 'torrent'
+                                      session.source.sourceType == 'torrent'
                                       ? TorrentSignal(
                                           status: torrentStatus,
                                           showBuffer: false,
@@ -1372,6 +1630,14 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                   onNext:
                                       ready && data?['next_stream_id'] is String
                                       ? openNext
+                                      : null,
+                                  onCast: ready
+                                      ? () => _cast(
+                                          [
+                                            title,
+                                            if (epLabel.isNotEmpty) epLabel,
+                                          ].join(' · '),
+                                        )
                                       : null,
                                   onOptions: ready ? chooseOptions : null,
                                 ),
@@ -1419,13 +1685,24 @@ class NativePlayerPageState extends State<NativePlayerPage>
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        TextButton(
-                          onPressed: () => open(
-                            streamId: session.seasons.isNotEmpty
-                                ? session.activeStreamId
-                                : null,
-                          ),
-                          child: const Text('Tentar novamente'),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          children: [
+                            TextButton(
+                              onPressed: () => open(
+                                streamId: session.seasons.isNotEmpty
+                                    ? session.activeStreamId
+                                    : null,
+                              ),
+                              child: const Text('Tentar novamente'),
+                            ),
+                            if (session.alternatives.isNotEmpty)
+                              TextButton.icon(
+                                onPressed: chooseAnotherSource,
+                                icon: const Icon(Icons.swap_horiz),
+                                label: const Text('Trocar fonte'),
+                              ),
+                          ],
                         ),
                         TextButton.icon(
                           onPressed: reporting ? null : reportProblem,

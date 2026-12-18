@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
+import 'relay_fixture.dart';
 import 'package:bechi_player_prototype/player_view.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'native_source_test.dart' show MemorySessionStore, seasonsFor, streamId;
@@ -12,6 +13,60 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test(
+    'direct SuperFlix waits for the provider and retries the very same episode',
+    () async {
+      final attempts = <String>[], statuses = <String>[];
+      final clock = Stopwatch()..start();
+      final source = sourceCases.first;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'close') return null;
+        attempts.add(call.arguments['url'] as String);
+        if (attempts.length == 1) {
+          clock.reset();
+          throw PlatformException(
+            code: 'SOURCE_WAIT',
+            details: {'http_status': 429, 'retry_after': '1'},
+          );
+        }
+        throw PlatformException(code: 'SOURCE_ACCESS');
+      });
+      final api = BechiApi(
+        store: MemorySessionStore(),
+        transport: (m, path, body, scope) async {
+          if (path == 'titles/${source.slug}') {
+            return {
+              'data': {'id': 'series', 'kind': 'series'},
+            };
+          }
+          if (path.endsWith('/seasons')) return {'data': seasonsFor(source)};
+          if (path == 'playback/$streamId?delivery=native') {
+            return {
+              'data': {'url': 'https://superflixapi.boats/serie/71225/1/1'},
+            };
+          }
+          throw StateError(path);
+        },
+      );
+      final session = NativeSourceSession(api, source, onStatus: statuses.add);
+      try {
+        await expectLater(
+          session.open(),
+          throwsA(
+            isA<ApiFailure>().having((e) => e.code, 'code', 'SOURCE_ACCESS'),
+          ),
+        );
+        expect(statuses, contains(contains('em 1 s')));
+        expect(clock.elapsedMilliseconds, greaterThanOrEqualTo(995));
+        expect(attempts, hasLength(2));
+        expect(attempts.toSet(), hasLength(1));
+      } finally {
+        await session.close();
+        api.dispose();
+      }
+    },
+  );
 
   test('a catalog Abyss source uses the native Abyss connector', () async {
     const source = SourceCase(
@@ -172,6 +227,7 @@ void main() {
                 'data': {'ready': true},
               };
             }
+            if (m == 'HEAD') return relayHead(path, streamId);
             throw StateError(path);
           },
         );
@@ -201,7 +257,7 @@ void main() {
             final playback = await session.open();
             expect(
               playback.url,
-              startsWith('$bechiOrigin/api/v1/superflix/start/$streamId/'),
+              startsWith('$bechiOrigin/api/v1/superflix/media/$streamId/'),
             );
             expect(serverAttempts, 1);
           } else {
@@ -249,10 +305,11 @@ void main() {
             return {
               'data': {
                 'url':
-                    '$bechiOrigin/api/v1/superflix/start/$streamId/index.m3u8',
+                    '$bechiOrigin/api/v1/superflix/start/$streamId/index.m3u8?exp=1&sig=test',
               },
             };
           }
+          if (m == 'HEAD') return relayHead(path, streamId);
           if (!path.startsWith('superflix/connection/')) throw StateError(path);
           if (body?['release'] == true) {
             releases++;
@@ -305,13 +362,13 @@ void main() {
       try {
         if (['transient', 'TIMEOUT', 'NETWORK'].contains(scenario)) {
           final media = await session.open();
-          expect(media.url, contains('/superflix/start/'));
+          expect(media.url, contains('/superflix/media/$streamId/'));
           expect(statuses, contains(contains('carregando a página')));
           expect(sessionIds.length, 1);
           expect(attempts, 3);
         } else if (scenario == 'verification-recovers') {
           final media = await session.open();
-          expect(media.url, contains('/superflix/start/'));
+          expect(media.url, contains('/superflix/media/$streamId/'));
           expect(statuses, contains(contains('Aguardando a verificação')));
           expect(attempts, 2);
           expect(sessionIds.length, 1);

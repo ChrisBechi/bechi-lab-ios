@@ -184,7 +184,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadUiFonts);
   test(
-    'episode cards retain the named provider and never duplicate or substitute another source',
+    'cards prefer the named provider and switch only when it is missing',
     () {
       const source = SourceCase(
         'nflix',
@@ -222,6 +222,7 @@ void main() {
       expect(mapped.single.episodes.map((e) => e.streamId), [
         'byse-1',
         'byse-2',
+        'mixdrop-3',
       ]);
       final magnet = playerEpisodeSeasons([
         {
@@ -358,6 +359,51 @@ void main() {
       expect(state.selected, ['source-10-1']);
       expect(state.browser.currentState!.isOpen, isFalse);
       expect(state.mountedVideo, 1);
+      expect(state.disposedVideo, 0);
+    },
+  );
+  testWidgets(
+    'More episodes shows a season served only by a different provider on iPhone',
+    (tester) async {
+      const source = SourceCase(
+        'c7',
+        'C7',
+        'Série',
+        'hosted_video',
+        preferredStreamId: 'source-1',
+      );
+      final mapped = playerEpisodeSeasons([
+        for (var i = 1; i <= 2; i++)
+          {
+            'season_number': i,
+            'episodes': [
+              {
+                'id': '$i-1',
+                'episode_number': 1,
+                'streams': [
+                  {
+                    'id': 'source-$i',
+                    'name': i == 1 ? 'C7' : 'Drive',
+                    'source_type': i == 1 ? 'hosted_video' : 'google_drive',
+                  },
+                ],
+              },
+            ],
+          },
+      ], source);
+      final state = await mount(
+        tester,
+        platform: TargetPlatform.iOS,
+        data: mapped,
+      );
+      state.browser.currentState!.open();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('episode-season-2')));
+      await tester.pumpAndSettle();
+      expect(state.selected, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('player-episode-2-1')));
+      await tester.pumpAndSettle();
+      expect(state.selected, ['source-2']);
       expect(state.disposedVideo, 0);
     },
   );

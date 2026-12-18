@@ -78,12 +78,13 @@ class PlayerHeading extends StatelessWidget {
     required this.onBack,
     this.onRestart,
     this.onNext,
+    this.onCast,
     this.onOptions,
     this.connection,
   });
   final String title, episode;
   final VoidCallback onBack;
-  final VoidCallback? onRestart, onNext, onOptions;
+  final VoidCallback? onRestart, onNext, onCast, onOptions;
   final Widget? connection;
   @override
   Widget build(BuildContext context) => Row(
@@ -161,6 +162,19 @@ class PlayerHeading extends StatelessWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           icon: const Icon(Icons.skip_next_outlined),
+        ),
+      if (onCast != null)
+        IconButton(
+          key: const Key('player-cast'),
+          tooltip: 'Transmitir para a TV',
+          onPressed: onCast,
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(44),
+            minimumSize: const Size.square(44),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: const Icon(Icons.cast_rounded),
         ),
       const SizedBox(width: 12),
       Expanded(

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bechi_player_prototype/server_connection.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
+import 'relay_fixture.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'native_source_test.dart'
     show MemorySessionStore, seasonsFor, titleId, streamId;
@@ -314,6 +315,7 @@ void main() {
         store: MemorySessionStore(),
         transport: (method, path, body, scope) async {
           calls.add(path);
+          if (method == 'HEAD') return relayHead(path, streamId, hls: true);
           if (path == 'titles/${source.slug}') {
             return {
               'data': {'id': titleId, 'kind': 'series'},
@@ -345,6 +347,8 @@ void main() {
       );
       final opened = await session.open();
       expect(Uri.parse(opened.url).origin, defaultLocalOrigin);
+      expect(opened.url, contains('/superflix/media/$streamId/'));
+      expect(opened.url, contains('/index.m3u8?'));
       expect(calls.any((v) => v.contains('delivery=native')), false);
       expect(session.canShowSource, false);
       await api.closeSessions();

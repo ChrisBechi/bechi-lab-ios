@@ -84,7 +84,7 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      var options = false, restarted = false;
+      var options = false, restarted = false, casting = false;
       await tester.pumpWidget(
         app(
           Scaffold(
@@ -113,6 +113,7 @@ void main() {
                         onBack: () {},
                         onRestart: () => restarted = true,
                         onNext: () {},
+                        onCast: () => casting = true,
                         onOptions: () => options = true,
                         connection: const TorrentSignal(
                           status: torrent,
@@ -166,6 +167,14 @@ void main() {
       );
       expect(restartIcon.center.dy, closeTo(backIcon.center.dy, .1));
       expect(nextIcon.center.dy, closeTo(backIcon.center.dy, .1));
+      final cast = find.byKey(const Key('player-cast'));
+      expect(find.byIcon(Icons.cast_rounded), findsOneWidget);
+      expect(find.text('Transmitir para a TV'), findsNothing);
+      expect(tester.getCenter(cast).dy, closeTo(nextIcon.center.dy, .1));
+      expect(tester.getCenter(cast).dx - nextIcon.center.dx, closeTo(44, .1));
+      await tester.tap(cast);
+      expect(casting, isTrue);
+      expect(restarted, isFalse);
       expect(option.top - restartIcon.bottom, inInclusiveRange(5, 10));
       final title = tester.getRect(find.text('Toy Story 5'));
       final peers = tester.getRect(find.text('8 peers disponíveis'));

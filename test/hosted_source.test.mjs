@@ -32,6 +32,11 @@ for(const [status,retryAfter,code] of [[500,false,'SOURCE_SERVER'],[503,true,'SO
   assert.equal(r.requests.length,1);
   assert.equal(r.opens.length,0);
   assert.deepEqual(r.messages.filter(m=>m.type==='failure').map(m=>m.code),[code]);
+  if(code==='SOURCE_WAIT'){
+    const wait=r.messages.find(m=>m.type==='failure');
+    assert.equal(wait.http_status,status);
+    assert.equal(wait.retry_after,retryAfter?'90':'');
+  }
  });
 }
 test('source rejection preserves failure instead of opening an unapproved player',async()=>{
