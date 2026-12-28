@@ -11,6 +11,8 @@ import 'package:bechi_player_prototype/catalog.dart'
 import 'package:bechi_player_prototype/player_view.dart';
 import 'package:bechi_player_prototype/native_source.dart';
 import 'package:bechi_player_prototype/ios_catalog_tabs.dart';
+import 'package:bechi_player_prototype/official_episode_view.dart';
+import 'package:bechi_player_prototype/screen_loading.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'package:bechi_player_prototype/native_engine.dart'
     show selectNativeSubtitle;
@@ -124,6 +126,118 @@ void main() {
   final diagnosticRunId = DateTime.now().microsecondsSinceEpoch.toString();
   debugPrint('NATIVE_CODEC_BEGIN $diagnosticRunId');
   if (Platform.isIOS && simulatorDecoderOnly) {
+    testWidgets('iPhone renders distinct loading pages and pagination', (
+      tester,
+    ) async {
+      final layouts = <String>{};
+      for (final screen in LoadingScreen.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: SafeArea(child: ScreenLoading(screen))),
+          ),
+        );
+        // The shimmer never settles. Sample after layout, then change pages.
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byKey(ValueKey('skeleton-${screen.name}')), findsOneWidget);
+        final boxes = tester.widgetList<SizedBox>(
+          find.descendant(
+            of: find.byType(ScreenLoading),
+            matching: find.byType(SizedBox),
+          ),
+        );
+        layouts.add(boxes.map((box) => '${box.width}x${box.height}').join(','));
+      }
+      expect(layouts, hasLength(LoadingScreen.values.length));
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  Text('Catálogo'),
+                  ScreenLoading.nextRow(search: false),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Catálogo'), findsOneWidget);
+      final grid = tester.widget<GridView>(find.byType(GridView));
+      final layout =
+          grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(grid.childrenDelegate.estimatedChildCount, layout.crossAxisCount);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      debugPrint('NATIVE_SKELETONS_OK layouts=${layouts.length} pagination=1');
+    });
+    testWidgets(
+      'iPhone isolates the official view and closes it on episode change',
+      (tester) async {
+        const channel = MethodChannel('app.bechiflix.native/hosted');
+        Future<List<dynamic>> views([bool? enabled]) async => (await channel
+            .invokeListMethod<dynamic>('testOfficialEpisode', enabled))!;
+        expect(await views(true), isEmpty);
+        addTearDown(() async {
+          await views(false);
+        });
+        Future<void> expectView(int? episode) async {
+          final end = DateTime.now().add(const Duration(seconds: 20));
+          List<dynamic> rows;
+          do {
+            await tester.pump(const Duration(milliseconds: 150));
+            rows = await views();
+            if (episode == null && rows.isEmpty) return;
+            if (episode != null &&
+                rows.length == 1 &&
+                rows.single['visible'] == true &&
+                rows.single['episode'] == episode) {
+              expect(rows.single['persistent'], isFalse);
+              expect(rows.single['popups'], isFalse);
+              return;
+            }
+          } while (DateTime.now().isBefore(end));
+          fail('Expected a single official view for $episode, got $rows');
+        }
+
+        final episode = ValueNotifier<int?>(2);
+        addTearDown(episode.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder<int?>(
+                valueListenable: episode,
+                builder: (_, selected, _) => selected == null
+                    ? const SizedBox.shrink()
+                    : OfficialEpisodeView(
+                        episode: selected,
+                        onBack: () => episode.value = null,
+                        onEpisodes: () => episode.value = 8,
+                        onNext: selected == 8
+                            ? null
+                            : () => episode.value = selected + 1,
+                        onTryServer: () => fail('Unexpected server request'),
+                      ),
+              ),
+            ),
+          ),
+        );
+        await expectView(2);
+        await tester.tap(find.byTooltip('Próximo episódio'));
+        await expectView(3);
+        await tester.tap(find.byTooltip('Episódios'));
+        await expectView(8);
+        expect(find.byTooltip('Próximo episódio'), findsNothing);
+        await tester.tap(find.byTooltip('Voltar'));
+        await expectView(null);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        debugPrint(
+          'NATIVE_OFFICIAL_OK isolated local document E2 E3 E8 closed',
+        );
+      },
+    );
     testWidgets('iPhone shows IMDb in highlights, posters and details', (
       tester,
     ) async {

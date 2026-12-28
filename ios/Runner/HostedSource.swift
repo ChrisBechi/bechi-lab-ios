@@ -32,6 +32,11 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
+    #if targetEnvironment(simulator)
+    case "testOfficialEpisode":
+      if let enabled = call.arguments as? Bool { OfficialEpisodeView.testMode = enabled }
+      result(OfficialEpisodeView.testSnapshot())
+    #endif
     case "prepare":
       guard let args = call.arguments as? [String: Any], let script = args["script"] as? String, script.utf8.count < 100000,
             let urlText = args["url"] as? String, let url = URL(string: urlText), url.scheme == "https", url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
@@ -460,6 +465,21 @@ private final class OfficialEpisodeFactory: NSObject, FlutterPlatformViewFactory
 
 @available(iOS 14.0, *)
 private final class OfficialEpisodeView: NSObject, FlutterPlatformView, WKNavigationDelegate, WKUIDelegate {
+  #if targetEnvironment(simulator)
+  // Only the simulator suite can request this local shell. Cancel the frame
+  // navigation before the provider sees any request, even during a reload.
+  static var testMode = false
+  private static let testViews = NSHashTable<OfficialEpisodeView>.weakObjects()
+  private let isFixture = OfficialEpisodeView.testMode
+  private var requestedEpisode = 0
+  static func testSnapshot() -> [[String: Any]] {
+    testViews.allObjects.map {
+      ["episode": $0.requestedEpisode, "visible": $0.web.window != nil && $0.status.isHidden,
+       "persistent": $0.web.configuration.websiteDataStore.isPersistent,
+       "popups": $0.web.configuration.preferences.javaScriptCanOpenWindowsAutomatically]
+    }
+  }
+  #endif
   private let shell = URL(string: "https://bechi-flix.137-131-229-110.sslip.io/superflix-embed-shell.html")!
   private let web: WKWebView
   private let players: Set<String>
@@ -489,6 +509,13 @@ private final class OfficialEpisodeView: NSObject, FlutterPlatformView, WKNaviga
     status.text = "Abrindo o player oficial…"
     web.addSubview(status)
     guard (1...8).contains(episode) else { failed(); return }
+    #if targetEnvironment(simulator)
+    if isFixture {
+      Self.testViews.add(self)
+      web.loadHTMLString("<!doctype html><iframe id='superflix-official'></iframe>", baseURL: shell)
+      return
+    }
+    #endif
     web.load(URLRequest(url: shell, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25))
   }
 
@@ -540,6 +567,15 @@ private final class OfficialEpisodeView: NSObject, FlutterPlatformView, WKNaviga
     let provider = host == "superflixapi.boats" &&
       (url.path == "/serie/278009/1/\(episode)" || url.path.hasPrefix("/player/redirect") || url.path.hasPrefix("/cdn-cgi/"))
     let video = players.contains(host) && url.path.range(of: "^/video/[a-f0-9]{32}$", options: .regularExpression) != nil
+    #if targetEnvironment(simulator)
+    if isFixture {
+      if provider && url.absoluteString == "https://superflixapi.boats/serie/278009/1/\(episode)" {
+        requestedEpisode = episode
+      }
+      decisionHandler(.cancel)
+      return
+    }
+    #endif
     decisionHandler(provider || video || host == "challenges.cloudflare.com" ? .allow : .cancel)
   }
 
