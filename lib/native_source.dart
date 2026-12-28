@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'hosted_source.dart';
 import 'bechi_api.dart';
 import 'source_case.dart';
+import 'smart_playback.dart';
 import 'quality_change.dart';
 import 'sbt_fairplay.dart';
 import 'sbt_widevine.dart';
@@ -79,12 +80,40 @@ class NativeSourceSession {
   SourceCase get source => _source;
   SourceCase get preferredSource => _preference;
   Map<String, dynamic>? _episode;
+  List<Map<String, dynamic>> get _copies {
+    if (_closed || _stream == null) return const [];
+    final rows = title['kind'] == 'series'
+        ? (_episode == null
+              ? <Map<String, dynamic>>[]
+              : episodeStreams(_episode!))
+        : jsonRows(title['streams']);
+    if (!rows.any(
+      (s) => s['id'] == _stream && (s['kind'] ?? 'main') == 'main',
+    )) {
+      return const [];
+    }
+    return rows;
+  }
+
+  String? nextAlternative(Set<String> attempted) {
+    final copies = _copies;
+    if (!copies.any((s) => s['id'] == _stream && directVideo(s))) return null;
+    return rankedSources(copies, audio: api.preferences['audio_language'])
+            .where((s) => s['id'] != _stream && !attempted.contains(s['id']))
+            .firstOrNull?['id']
+        as String?;
+  }
+
   List<SourceCase> get alternatives {
-    final episode = _episode;
-    if (episode == null || _closed) return const [];
     return [
-      for (final stream in episodeStreams(episode))
-        if (stream['id'] != _stream &&
+      for (final stream in orderedChoices(
+        _copies,
+        api.preferences['audio_language'],
+      ))
+        if (stream['id'] is String &&
+            stream['id'] != _stream &&
+            stream['available'] != false &&
+            (stream['kind'] ?? 'main') == 'main' &&
             (stream['source_type'] == 'sbt') == (source.sourceType == 'sbt'))
           SourceCase.fromStream(
             stream,
@@ -178,11 +207,21 @@ class NativeSourceSession {
     String method = 'GET',
     Map<String, dynamic>? body,
   }) => api.request(path, method: method, body: body, scope: scope);
+  // Stop ranges and release the current lease while the decoder is stopping.
+  // The caller waits for both before opening a new episode.
+  Future<void> finishEpisode(String next) async {
+    _heartbeat?.cancel();
+    final old = next == _stream ? null : _hosted;
+    if (old != null) _hosted = null;
+    await Future.wait([_releaseOwned(), if (old != null) old.close()]);
+  }
+
   Future<NativePlayback> open({
     String? streamId,
     LiveFeed? feed,
     bool refresh = false,
     bool tryServer = false,
+    bool preferQuality = false,
   }) async {
     scope.check();
     _heartbeat?.cancel();
@@ -253,7 +292,28 @@ class NativeSourceSession {
         seasons = jsonRows(await _request('titles/$_titleId/seasons'));
       }
     }
+    Map<String, dynamic>? choose(
+      List<Map<String, dynamic>> copies,
+      Map<String, dynamic>? initial,
+    ) {
+      final selected = streamId == null
+          ? initial
+          : copies
+                .where((s) => s['id'] == streamId && s['available'] != false)
+                .firstOrNull;
+      if (selected == null || !preferQuality || !directVideo(selected)) {
+        return selected;
+      }
+      return rankedSources(
+            copies,
+            preferredId: selected['id'],
+            audio: api.preferences['audio_language'],
+          ).firstOrNull ??
+          selected;
+    }
+
     Map<String, dynamic>? stream;
+    _episode = null;
     if (title['kind'] == 'series') {
       for (final season in seasons) {
         for (final episode in jsonRows(season['episodes'])) {
@@ -262,14 +322,15 @@ class NativeSourceSession {
                   episode['episode_number'] != source.episode)) {
             continue;
           }
-          final choice = episodeStreamFor(preferredSource, episode);
-          if (choice == null ||
-              (streamId != null && choice['id'] != streamId)) {
-            continue;
-          }
+          final choice = choose(
+            episodeStreams(episode),
+            episodeStreamFor(preferredSource, episode),
+          );
+          if (choice == null) continue;
           stream = choice;
           _episode = episode;
-          if (streamId != null ||
+          if (preferQuality ||
+              streamId != null ||
               (choice['source_type'] ?? 'media_server') != source.sourceType ||
               (source.preferredStreamId != null &&
                   source.preferredStreamId != choice['id'])) {
@@ -288,7 +349,19 @@ class NativeSourceSession {
     } else if (source.sourceType == 'torrent') {
       return _openTorrent(null);
     } else {
-      stream = selectSource(source, jsonRows(title['streams']));
+      final copies = jsonRows(title['streams']);
+      stream = choose(copies, selectSource(preferredSource, copies));
+      if (stream != null &&
+          stream['id'] != source.preferredStreamId &&
+          (preferQuality || streamId != null)) {
+        _source = SourceCase.fromStream(
+          stream,
+          title: source.example,
+          slug: source.slug,
+          season: 1,
+          episode: 1,
+        );
+      }
     }
     if (stream == null) {
       throw const ApiFailure(
@@ -1253,15 +1326,18 @@ class NativeSourceSession {
       api.connection.acceptsLocalMedia(uri) ||
       _hosted?.owns(uri) == true;
   String? nextStreamId(String streamId) {
-    final available = seasons
-        .expand((s) => jsonRows(s['episodes']))
-        .map((e) => episodeStreamFor(preferredSource, e))
-        .whereType<Map<String, dynamic>>()
-        .toList();
-    final index = available.indexWhere((s) => s['id'] == streamId);
-    return index >= 0 && index + 1 < available.length
-        ? '${available[index + 1]['id']}'
-        : null;
+    var found = false;
+    for (final season in seasons) {
+      for (final episode in jsonRows(season['episodes'])) {
+        if (!found) {
+          found = episodeStreams(episode).any((s) => s['id'] == streamId);
+          continue;
+        }
+        final id = episodeStreamFor(preferredSource, episode)?['id'];
+        if (id is String) return id;
+      }
+    }
+    return null;
   }
 
   static String _uuid() {

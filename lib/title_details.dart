@@ -21,6 +21,7 @@ class _TitleDetailsState extends State<TitleDetails> {
   Item title = {};
   List<Item> seasons = [];
   int seasonIndex = 0, episodeIndex = 0, sourceIndex = 0;
+  bool manualSource = false;
   bool? favorite;
   bool saving = false;
   int? reaction;
@@ -201,7 +202,10 @@ class _TitleDetailsState extends State<TitleDetails> {
   List<Item> get sources {
     final ep = episodes.elementAtOrNull(episodeIndex);
     if (ep != null) {
-      return episodeStreams(ep);
+      return orderedChoices(
+        episodeStreams(ep),
+        widget.api.preferences['audio_language'],
+      );
     }
     final streams = jsonRows(
       title['streams'],
@@ -218,7 +222,7 @@ class _TitleDetailsState extends State<TitleDetails> {
         });
       }
     }
-    return streams;
+    return orderedChoices(streams, widget.api.preferences['audio_language']);
   }
 
   Future<void> toggleFavorite() async {
@@ -276,7 +280,8 @@ class _TitleDetailsState extends State<TitleDetails> {
       } catch (_) {
         if (mounted) {
           setState(() {
-            notice = 'Abra o episódio em https://globoplay.globo.com/v/$external/';
+            notice =
+                'Abra o episódio em https://globoplay.globo.com/v/$external/';
           });
         }
       } finally {
@@ -301,6 +306,7 @@ class _TitleDetailsState extends State<TitleDetails> {
         api: widget.api,
         source: source,
         preparedSession: prepared,
+        manualSource: manualSource,
       ),
     );
     openingPlayer = false;
@@ -500,7 +506,7 @@ class _TitleDetailsState extends State<TitleDetails> {
                   (s['source_type'] == 'torrent' ||
                       s['name'] == previousSource?['name']),
             );
-            sourceIndex = sameSource < 0 ? 0 : sameSource;
+            sourceIndex = manualSource && sameSource >= 0 ? sameSource : 0;
           });
           if (isTorrent) {
             await prepareTorrent(autoPlay: true);
@@ -704,6 +710,7 @@ class _TitleDetailsState extends State<TitleDetails> {
                                 sourceIndex,
                                 (v) {
                                   sourceIndex = v;
+                                  manualSource = true;
                                   WidgetsBinding.instance.addPostFrameCallback((
                                     _,
                                   ) {

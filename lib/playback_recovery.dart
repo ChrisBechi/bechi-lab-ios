@@ -30,6 +30,21 @@ class PlaybackStart {
   }
 }
 
+/// A permission or verification screen belongs to the user, not the retry loop.
+bool canSwitchSource(Object failure) {
+  if (failure is ApiFailure &&
+      const {401, 403, 429, 451}.contains(failure.status)) {
+    return false;
+  }
+  final reason = failure is ApiFailure
+      ? '${failure.code} ${failure.message}'
+      : failure.toString();
+  return !RegExp(
+    r'CANCEL|ABORT|AUTH|AUTORIZ|PERMISS|CREDENTIAL|ACCESS_DENIED|FORBIDDEN|CAPTCHA|VERIFICA|DRM|LICEN[CSÇ]|RATE_LIMIT|SOURCE_WAIT|MEDIA_PREPARING|INTERACTION|LOGIN|PIN_REQUIRED|\b(?:401|403|429|451)\b',
+    caseSensitive: false,
+  ).hasMatch(reason);
+}
+
 /// No retries for verification, permission, DRM or absent-media failures.
 class PlaybackRecovery {
   int attempts = 0;

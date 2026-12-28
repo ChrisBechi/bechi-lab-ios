@@ -14,6 +14,7 @@ import 'app_info.dart';
 import 'expandable_synopsis.dart';
 import 'player_view.dart';
 import 'source_case.dart';
+import 'smart_playback.dart';
 import 'native_source.dart';
 import 'torrent_preparation.dart';
 import 'server_connection.dart';

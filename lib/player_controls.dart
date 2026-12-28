@@ -168,6 +168,7 @@ class PlayerHeading extends StatelessWidget {
     super.key,
     required this.title,
     this.episode = '',
+    this.quality = '',
     required this.onBack,
     this.onRestart,
     this.onNext,
@@ -175,7 +176,7 @@ class PlayerHeading extends StatelessWidget {
     this.onOptions,
     this.connection,
   });
-  final String title, episode;
+  final String title, episode, quality;
   final VoidCallback onBack;
   final VoidCallback? onRestart, onNext, onCast, onOptions;
   final Widget? connection;
@@ -273,35 +274,74 @@ class PlayerHeading extends StatelessWidget {
       Expanded(
         child: Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Column(
+                  key: const Key('player-info'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (episode.isNotEmpty)
+                      Text(
+                        episode,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                        ),
+                      ),
+                    if (connection != null) ...[
+                      const SizedBox(height: 4),
+                      DefaultTextStyle.merge(
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white70,
+                        ),
+                        child: connection!,
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (episode.isNotEmpty)
-                Text(
-                  episode,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
+              if (quality.isNotEmpty)
+                Container(
+                  key: const Key('player-quality-badge'),
+                  margin: const EdgeInsets.only(left: 10),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 3,
+                    horizontal: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xdd0a1420),
+                    border: Border.all(color: const Color(0x8cffffff)),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    quality,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: .3,
+                    ),
+                  ),
                 ),
-              if (connection != null) ...[
-                const SizedBox(height: 4),
-                DefaultTextStyle.merge(
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
-                  child: connection!,
-                ),
-              ],
             ],
           ),
         ),

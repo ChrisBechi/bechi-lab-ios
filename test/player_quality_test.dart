@@ -5,6 +5,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
 import 'package:bechi_player_prototype/player_view.dart';
+import 'package:bechi_player_prototype/player_controls.dart';
+import 'package:bechi_player_prototype/player_tools.dart';
 import 'package:bechi_player_prototype/fairplay_player.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'native_source_test.dart' show MemorySessionStore;
@@ -46,8 +48,102 @@ class _TestEngine extends FairPlayPlayer {
 }
 
 void main() {
+  test(
+    'technical details distinguish buffer fill, time, language and peers',
+    () {
+      const data = PlayerState(
+        position: Duration(seconds: 51),
+        duration: Duration(minutes: 5),
+        buffer: Duration(seconds: 65),
+        bufferingPercentage: 65,
+      );
+      final rows = playbackInformation(
+        data,
+        language: 'por',
+        subtitleId: 'no',
+        torrent: {
+          'usefulPeers': 8,
+          'buffering': {'receivedBytes': 1048576, 'requiredBytes': 2097152},
+        },
+      );
+      expect(rows['Carga do buffer'], '65%');
+      expect(rows['Buffer à frente'], '14,0 s');
+      expect(rows['Carregado até'], '01:05 de 05:00');
+      expect(rows['Peers disponíveis'], '8');
+      expect(rows['Idioma do áudio'], 'Português');
+      expect(rows['Legendas'], 'Desativadas');
+      expect(rows['Buffer do Magnet'], '1,0 de 2,0 MiB');
+      expect(
+        playbackInformation(data, live: true),
+        isNot(contains('Carregado até')),
+      );
+      final stale = playbackInformation(
+        data.copyWith(position: const Duration(seconds: 99)),
+      );
+      expect(stale['Buffer à frente'], '0,0 s');
+      expect(stale, isNot(contains('Carregado até')));
+    },
+  );
+  testWidgets('quality badge stays right of the title, episode and peers', (
+    tester,
+  ) async {
+    for (final size in [
+      const Size(844, 390),
+      const Size(568, 320),
+      const Size(375, 812),
+    ]) {
+      await tester.binding.setSurfaceSize(size);
+      for (final peers in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SafeArea(
+                child: PlayerHeading(
+                  title: 'Título de teste para o player',
+                  episode: 'T1 · E3 · Teste de reprodução',
+                  quality: 'Full HD',
+                  onBack: () {},
+                  onNext: () {},
+                  onRestart: () {},
+                  onOptions: () {},
+                  onCast: () {},
+                  connection: peers
+                      ? const TorrentSignal(
+                          status: {'usefulPeers': 8},
+                          showBuffer: false,
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final info = tester.getRect(find.byKey(const Key('player-info')));
+        final badge = tester.getRect(
+          find.byKey(const Key('player-quality-badge')),
+        );
+        expect(badge.left, greaterThanOrEqualTo(info.right));
+        expect(badge.right, lessThanOrEqualTo(size.width));
+        expect(badge.center.dy, closeTo(info.center.dy, .5));
+        expect(
+          find.text('8 peers disponíveis'),
+          peers ? findsOneWidget : findsNothing,
+        );
+        expect(
+          tester.getRect(find.text('Full HD')).left,
+          greaterThan(info.right),
+        );
+      }
+    }
+    await tester.binding.setSurfaceSize(null);
+  });
   for (final mode in [
     'ready',
+    'tools',
+    'noQuality',
+    'noTime',
+    'noReadings',
     'cancel',
     'failed',
     'exit',
@@ -88,6 +184,10 @@ void main() {
             };
           },
         );
+        api.preferences = {
+          'show_quality': !['noQuality', 'noReadings'].contains(mode),
+          'show_end_time': !['noTime', 'noReadings'].contains(mode),
+        };
         addTearDown(() async {
           api.dispose();
           messenger.setMockMethodCallHandler(_TestEngine.channel, null);
@@ -122,6 +222,72 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        if (['tools', 'noQuality', 'noTime', 'noReadings'].contains(mode)) {
+          expect(
+            find.textContaining('Termina às'),
+            api.preferences['show_end_time'] ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.text('SD'),
+            api.preferences['show_quality'] ? findsOneWidget : findsNothing,
+          );
+          expect(find.textContaining('854 × 480'), findsNothing);
+          if (mode == 'noQuality' || mode == 'tools') {
+            final before = commands.length;
+            await tester.tap(find.byKey(const Key('player-information')));
+            await tester.pumpAndSettle();
+            expect(find.text('Informações da reprodução'), findsOneWidget);
+            expect(find.text('854 × 480'), findsOneWidget);
+            await tester.pump(const Duration(seconds: 5));
+            await tester.tap(find.byType(CloseButton));
+            await tester.pumpAndSettle();
+            expect(find.text('854 × 480'), findsNothing);
+            expect(find.byKey(const Key('player-information')), findsOneWidget);
+            expect(
+              commands
+                  .skip(before)
+                  .where((e) => ['pause', 'seek', 'open', 'stop'].contains(e)),
+              isEmpty,
+            );
+          }
+          if (mode != 'tools') {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+            return;
+          }
+          final bar = find.byKey(const Key('player-seek'));
+          final touch = await tester.startGesture(tester.getCenter(bar));
+          await touch.moveBy(const Offset(20, 0));
+          await tester.pump();
+          expect(key.currentState!.dragging, isNotNull);
+          await touch.up();
+          await tester.pump();
+          final options = key.currentState!.chooseOptions();
+          await tester.pumpAndSettle();
+          final timer = find.byKey(const Key('sleep-timer'));
+          await tester.ensureVisible(timer);
+          await tester.tap(timer);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Ao terminar').last);
+          await tester.pumpAndSettle();
+          Navigator.of(tester.element(timer)).pop();
+          await tester.pumpAndSettle();
+          await options;
+          expect(find.text('Dormir ao terminar'), findsOneWidget);
+          engine.acceptEvent({
+            'id': engine.id,
+            'playing': false,
+            'completed': true,
+            'position_ms': 2710000,
+            'duration_ms': 2710000,
+          });
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(find.text('Temporizador encerrado'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          return;
+        }
         if (['frozen', 'advancing', 'paused'].contains(mode)) {
           final screen = key.currentState!;
           tester.binding.handleAppLifecycleStateChanged(

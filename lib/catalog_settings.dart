@@ -96,6 +96,8 @@ class _CatalogSettingsState extends State<CatalogSettings> {
                   for (final entry in {
                     'autoplay_next': 'Próximo episódio automático',
                     'resume': 'Retomar de onde parou',
+                    'show_quality': 'Mostrar qualidade do vídeo',
+                    'show_end_time': 'Mostrar horário de término',
                   }.entries)
                     SwitchListTile.adaptive(
                       title: Text(entry.value),
