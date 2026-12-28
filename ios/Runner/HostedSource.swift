@@ -27,6 +27,7 @@ final class HostedSource: NSObject, FlutterPlugin, WKScriptMessageHandler, WKNav
     let channel = FlutterMethodChannel(name: "app.bechiflix.native/hosted", binaryMessenger: registrar.messenger())
     instance.channel = channel
     registrar.addMethodCallDelegate(instance, channel: channel)
+    registrar.register(OfficialEpisodeFactory(instance.players), withId: "app.bechiflix.native/official-episode")
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -443,4 +444,108 @@ private final class HostedVerificationController: UIViewController {
   }
   @objc private func close() { cancel() }
   @objc private func refresh() { reload() }
+}
+
+// Visible official playback is independent of the hosted media bridge. There
+// are no script handlers, stored Bechi cookies, or background player sessions.
+@available(iOS 14.0, *)
+private final class OfficialEpisodeFactory: NSObject, FlutterPlatformViewFactory {
+  private let players: Set<String>
+  init(_ players: Set<String>) { self.players = players }
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol { FlutterStandardMessageCodec.sharedInstance() }
+  func create(withFrame frame: CGRect, viewIdentifier id: Int64, arguments args: Any?) -> FlutterPlatformView {
+    OfficialEpisodeView(frame: frame, episode: args as? Int ?? 0, players: players)
+  }
+}
+
+@available(iOS 14.0, *)
+private final class OfficialEpisodeView: NSObject, FlutterPlatformView, WKNavigationDelegate, WKUIDelegate {
+  private let shell = URL(string: "https://bechi-flix.137-131-229-110.sslip.io/superflix-embed-shell.html")!
+  private let web: WKWebView
+  private let players: Set<String>
+  private let episode: Int
+  private let status = UILabel()
+
+  init(frame: CGRect, episode: Int, players: Set<String>) {
+    self.episode = episode
+    self.players = players
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.limitsNavigationsToAppBoundDomains = true
+    config.allowsInlineMediaPlayback = true
+    config.preferences.javaScriptCanOpenWindowsAutomatically = false
+    web = WKWebView(frame: frame, configuration: config)
+    super.init()
+    web.isOpaque = false
+    web.backgroundColor = .black
+    web.navigationDelegate = self
+    web.uiDelegate = self
+    status.frame = web.bounds
+    status.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    status.backgroundColor = .black
+    status.textColor = .white
+    status.numberOfLines = 0
+    status.textAlignment = .center
+    status.text = "Abrindo o player oficial…"
+    web.addSubview(status)
+    guard (1...8).contains(episode) else { failed(); return }
+    web.load(URLRequest(url: shell, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25))
+  }
+
+  func view() -> UIView { web }
+
+  deinit {
+    web.stopLoading()
+    web.navigationDelegate = nil
+    web.uiDelegate = nil
+    web.loadHTMLString("", baseURL: nil)
+  }
+
+  private func failed() {
+    status.text = "Não foi possível abrir a fonte. Use Reabrir ou tente pelo Bechi."
+    status.isHidden = false
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard webView.url == shell else { failed(); return }
+    // Configure only Bechi's empty, first-party frame. The provider handles
+    // source selection and any interaction inside its own document.
+    let setup = """
+    (() => {
+      const frame = document.getElementById('superflix-official');
+      if (!frame || frame.tagName !== 'IFRAME') return false;
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.src = 'https://superflixapi.boats/serie/278009/1/\(episode)';
+      return true;
+    })()
+    """
+    webView.evaluateJavaScript(setup) { [weak self] value, error in
+      guard error == nil, (value as? Bool) == true else { self?.failed(); return }
+      self?.status.isHidden = true
+    }
+  }
+
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+               decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let target = action.targetFrame, let url = action.request.url else {
+      decisionHandler(.cancel); return
+    }
+    if target.isMainFrame {
+      decisionHandler(url == shell ? .allow : .cancel); return
+    }
+    if url.absoluteString == "about:blank" { decisionHandler(.allow); return }
+    guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+          let host = url.host else { decisionHandler(.cancel); return }
+    let provider = host == "superflixapi.boats" &&
+      (url.path == "/serie/278009/1/\(episode)" || url.path.hasPrefix("/player/redirect") || url.path.hasPrefix("/cdn-cgi/"))
+    let video = players.contains(host) && url.path.range(of: "^/video/[a-f0-9]{32}$", options: .regularExpression) != nil
+    decisionHandler(provider || video || host == "challenges.cloudflare.com" ? .allow : .cancel)
+  }
+
+  func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+               for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed() }
 }

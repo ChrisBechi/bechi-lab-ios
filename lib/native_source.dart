@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'hosted_source.dart';
 import 'bechi_api.dart';
 import 'source_case.dart';
@@ -20,6 +22,7 @@ class NativePlayback {
     this.isLive = false,
     this.fairplay,
     this.widevine,
+    this.officialEpisode,
   });
   final String url, name, sourceType;
   final Map<String, String> headers;
@@ -29,6 +32,31 @@ class NativePlayback {
   final bool isLive;
   final SbtFairPlay? fairplay;
   final SbtWidevine? widevine;
+  final int? officialEpisode;
+}
+
+// Match the same two Online catalogue entries as tv-ui/berco-official.ts.
+// The native view takes an episode number, never a remote URL or a signed lease.
+int? onlineOfficialEpisode(String origin, Map<String, dynamic> data) {
+  final episode = data['episode_number'];
+  final stream = jsonMap(data['stream']);
+  if (origin != bechiOrigin ||
+      data['title_id'] != 'e861115c-230c-45fd-beca-f847e220c5cd' ||
+      data['episode_id'] is! String ||
+      data['episode_id'] == '' ||
+      data['season_number'] != 1 ||
+      episode is! int ||
+      episode < 1 ||
+      episode > 8 ||
+      stream['kind'] != 'main' ||
+      stream['source_type'] != 'hosted_video') {
+    return null;
+  }
+  final allowed =
+      stream['name'] == 'Rede Canais · Full HD 1080p' ||
+      stream['name'] == 'SuperFlix · Servidor Alternativo' &&
+          stream['superflix_browser'] == true;
+  return allowed ? episode : null;
 }
 
 class NativeSourceSession {
@@ -154,6 +182,7 @@ class NativeSourceSession {
     String? streamId,
     LiveFeed? feed,
     bool refresh = false,
+    bool tryServer = false,
   }) async {
     scope.check();
     _heartbeat?.cancel();
@@ -280,17 +309,18 @@ class NativeSourceSession {
     final nativeDelivery =
         !api.connection.isLocal ||
         '${stream['name']}'.toLowerCase().startsWith('tokyvideo');
+    final delivery = tryServer
+        ? '?delivery=native&superflix=relay'
+        : nativeDelivery
+        ? '?delivery=native'
+        : '';
     onStatus('Preparando o vídeo…');
     Map<String, dynamic> p;
     var metadataRetries = 0;
     for (;;) {
       try {
         _checkDeadline();
-        p = jsonMap(
-          await _request(
-            'playback/$_stream${nativeDelivery ? '?delivery=native' : ''}',
-          ),
-        );
+        p = jsonMap(await _request('playback/$_stream$delivery'));
         break;
       } on ApiFailure catch (e) {
         if (source.id == 'c7' &&
@@ -316,7 +346,42 @@ class NativeSourceSession {
     if (networkId is String && networkId.isNotEmpty) {
       _networkLease = (stream: _stream!, id: networkId);
     }
+    final official =
+        !tryServer &&
+            !api.connection.isLocal &&
+            defaultTargetPlatform == TargetPlatform.iOS
+        ? onlineOfficialEpisode(api.origin, p)
+        : null;
+    if (official != null) {
+      _deadline?.cancel();
+      await _releaseOwned();
+      scope.check();
+      position = duration = Duration.zero;
+      return current = NativePlayback(
+        url: '',
+        name: source.name,
+        sourceType: source.sourceType,
+        officialEpisode: official,
+        metadata: {
+          for (final key in [
+            'title_name',
+            'episode_id',
+            'episode_name',
+            'season_number',
+            'episode_number',
+          ])
+            key: p[key],
+          'next_stream_id': nextStreamId(_stream!),
+        },
+      );
+    }
     var url = api.mediaUri('${p['url']}');
+    if (tryServer && url.host == 'superflixapi.boats') {
+      throw const ApiFailure(
+        'SOURCE_DELIVERY',
+        'O servidor alternativo não ficou disponível. Reabra o player oficial.',
+      );
+    }
     if (api.connection.isLocal && url.host == 'superflixapi.boats') {
       throw const ApiFailure(
         'LOCAL_SOURCE',
@@ -952,7 +1017,8 @@ class NativeSourceSession {
   }
 
   Future<void> saveProgress() async {
-    if (duration.inMilliseconds <= 0 ||
+    if (current?.officialEpisode != null ||
+        duration.inMilliseconds <= 0 ||
         position.inMilliseconds < 0 ||
         source.isLive ||
         source.asset != null) {

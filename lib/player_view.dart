@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'bechi_api.dart';
 import 'native_source.dart';
+import 'official_episode_view.dart';
 import 'native_engine.dart';
 import 'source_case.dart';
 import 'playback_recovery.dart';
@@ -581,6 +582,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     Duration? resumeAt,
     bool automatic = false,
     bool returningFromTV = false,
+    bool tryServer = false,
   }) async {
     if (!automatic) {
       recovery.reset();
@@ -622,6 +624,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
             streamId: streamId,
             feed: widget.source.isLive ? selectedFeed : null,
             refresh: refresh,
+            tryServer: tryServer,
           );
       if (!mounted || closing || current != revision) return;
       setState(() {
@@ -648,6 +651,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
         status = 'Iniciando o player do aparelho…';
       });
       diagnostics.record('source_ready');
+      if (data.officialEpisode != null) {
+        setState(() => busy = false);
+        return;
+      }
       await configureNativeEngine(player);
       if (!mounted || closing || current != revision) return;
       setState(() => status = 'Abrindo o vídeo no player…');
@@ -784,7 +791,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     await changeEpisode(id);
   }
 
-  Future<void> changeEpisode(String id) async {
+  Future<void> changeEpisode(String id, {bool tryServer = false}) async {
     if (busy || closing) return;
     pendingResume = null;
     setState(() {
@@ -799,7 +806,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     } catch (_) {
       /* Disposal also releases the native engine. */
     }
-    if (mounted && !closing) await open(streamId: id);
+    if (mounted && !closing) await open(streamId: id, tryServer: tryServer);
   }
 
   Future<void> seek(Duration value) async {
@@ -1489,6 +1496,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
   @override
   Widget build(BuildContext context) {
     final state = player.state, data = playback?.metadata;
+    final official = !busy && !closing && error == null
+        ? playback?.officialEpisode
+        : null;
     final live = widget.source.isLive,
         ready = mediaLoaded && !busy && error == null;
     final neighbors = playerEpisodeNeighbors(
@@ -1596,13 +1606,25 @@ class NativePlayerPageState extends State<NativePlayerPage>
         backgroundColor: Colors.black,
         body: PlayerEpisodeBrowser(
           key: _episodeBrowser,
-          enabled: ready && !live && !_episodeSwipeActive,
+          enabled: (ready || official != null) && !live && !_episodeSwipeActive,
           controlsVisible: controls,
           seasons: _episodeSeasons,
           activeEpisodeId: data?['episode_id'] as String?,
           onSelected: changeEpisode,
           onVisibilityChanged: _episodeVisibility,
-          child: Stack(
+          child: official != null
+              ? OfficialEpisodeView(
+                  key: ValueKey(revision),
+                  episode: official,
+                  onBack: leave,
+                  onEpisodes: chooseEpisode,
+                  onNext: neighbors.next == null
+                      ? null
+                      : () => changeEpisode(neighbors.next!),
+                  onTryServer: () =>
+                      changeEpisode(session.activeStreamId!, tryServer: true),
+                )
+              : Stack(
             fit: StackFit.expand,
             children: [
               PlayerTouchSurface(
