@@ -1,8 +1,11 @@
 import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
+import 'package:bechi_player_prototype/official_episode_view.dart';
 import 'package:bechi_player_prototype/server_connection.dart';
 import 'package:bechi_player_prototype/source_case.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'native_source_test.dart'
     show MemorySessionStore, seasonsFor, streamId, nextId;
@@ -39,6 +42,77 @@ const item = <String, dynamic>{
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  testWidgets(
+    'iPhone frame receives just the episode and releases on exit',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(568, 320));
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final created = <int>[], disposed = <int>[], actions = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        if (call.method == 'create') {
+          expect(
+            call.arguments['viewType'],
+            'app.bechiflix.native/official-episode',
+          );
+          final bytes = call.arguments['params'] as Uint8List;
+          created.add(
+            const StandardMessageCodec().decodeMessage(
+                  ByteData.sublistView(bytes),
+                )
+                as int,
+          );
+        } else if (call.method == 'dispose') {
+          disposed.add(
+            call.arguments is int
+                ? call.arguments as int
+                : call.arguments['id'] as int,
+          );
+        }
+        return null;
+      });
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+        await tester.binding.setSurfaceSize(null);
+      });
+      Future<void> show(int episode) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OfficialEpisodeView(
+                episode: episode,
+                onBack: () => actions.add('back'),
+                onEpisodes: () => actions.add('list'),
+                onNext: episode == 8 ? null : () => actions.add('next'),
+                onTryServer: () => actions.add('server'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await show(2);
+      expect(created, [2]);
+      await tester.tap(find.byTooltip('Reabrir'));
+      await tester.pumpAndSettle();
+      expect(created, [2, 2]);
+      await tester.tap(find.byTooltip('Episódios'));
+      await tester.tap(find.byTooltip('Próximo episódio'));
+      await show(8);
+      expect(find.byTooltip('Próximo episódio'), findsNothing);
+      expect(created, [2, 2, 8]);
+      await tester.tap(find.text('Tentar pelo Bechi'));
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(actions, ['list', 'next', 'server', 'back']);
+      expect(disposed.toSet(), hasLength(3));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   test('each authorized Online episode can open either alternate entry', () {
     for (final stream in [full, alternate]) {
@@ -109,12 +183,14 @@ void main() {
             mode: local ? ServerMode.local : ServerMode.online,
           ),
           transport: (method, path, body, scope) async {
-            if (path == 'titles/${source.slug}')
+            if (path == 'titles/${source.slug}') {
               return {
                 'data': {'id': title, 'kind': 'series'},
               };
-            if (path == 'titles/$title/seasons')
+            }
+            if (path == 'titles/$title/seasons') {
               return {'data': seasonsFor(source)};
+            }
             calls.add('$method $path');
             if (path == endpoint) return {'data': item};
             if (path == 'playback/$streamId/close') {
