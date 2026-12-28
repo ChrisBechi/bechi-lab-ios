@@ -31,7 +31,7 @@ class _CatalogFiltersState extends State<CatalogFilters> {
     future: facets,
     builder: (ctx, snap) {
       if (snap.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator.adaptive());
+        return const ScreenLoading(LoadingScreen.filters);
       }
       if (snap.hasError) {
         return Center(

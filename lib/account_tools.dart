@@ -213,7 +213,7 @@ class _ProfilesPageState extends State<ProfilesPage> {
       future: loaded,
       builder: (ctx, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const ScreenLoading(LoadingScreen.account);
+          return const ScreenLoading(LoadingScreen.profiles);
         }
         if (snap.hasError) {
           return Center(
@@ -335,7 +335,7 @@ class _AppReleasePageState extends State<AppReleasePage> {
       future: loaded,
       builder: (ctx, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const ScreenLoading(LoadingScreen.account);
+          return const ScreenLoading(LoadingScreen.release);
         }
         if (snap.hasError) {
           return Center(

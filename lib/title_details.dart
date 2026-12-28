@@ -200,7 +200,9 @@ class _TitleDetailsState extends State<TitleDetails> {
       seasons.isEmpty ? [] : jsonRows(seasons[seasonIndex]['episodes']);
   List<Item> get sources {
     final ep = episodes.elementAtOrNull(episodeIndex);
-    if (ep != null) return episodeStreams(ep);
+    if (ep != null) {
+      return episodeStreams(ep);
+    }
     final streams = jsonRows(
       title['streams'],
     ).where((s) => s['available'] != false && s['kind'] != 'trailer').toList();
@@ -257,7 +259,31 @@ class _TitleDetailsState extends State<TitleDetails> {
     );
   }
 
+  String? get officialEpisode {
+    final value = episodes.elementAtOrNull(episodeIndex)?['globoplay_video_id'];
+    if (value is String && RegExp(r'^[1-9][0-9]{5,10}$').hasMatch(value)) {
+      return value;
+    }
+    return null;
+  }
+
   Future<void> play() async {
+    final external = officialEpisode;
+    if (!openingPlayer && sources.isEmpty && external != null) {
+      openingPlayer = true;
+      try {
+        await appChannel.invokeMethod<void>('openGloboplay', external);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            notice = 'Abra o episódio em https://globoplay.globo.com/v/$external/';
+          });
+        }
+      } finally {
+        openingPlayer = false;
+      }
+      return;
+    }
     if (openingPlayer || sources.elementAtOrNull(sourceIndex) == null) return;
     if (isTorrent && !torrentReady) {
       if (preparation == null && preparationError == null) {
@@ -482,7 +508,7 @@ class _TitleDetailsState extends State<TitleDetails> {
             unawaited(
               prepareTorrent(),
             ); // Releases a previously prepared episode.
-            if (sources.isNotEmpty) await play();
+            if (sources.isNotEmpty || officialEpisode != null) await play();
           }
         }
 
@@ -657,7 +683,7 @@ class _TitleDetailsState extends State<TitleDetails> {
                             ],
                           ),
                           if (notice != null) Text(notice!),
-                          if (streams.isEmpty)
+                          if (streams.isEmpty && officialEpisode == null)
                             const Text('Nenhuma fonte disponível.'),
                           if (streams.length > 1)
                             ListTile(
@@ -696,11 +722,13 @@ class _TitleDetailsState extends State<TitleDetails> {
                               onRetry: () => unawaited(prepareTorrent()),
                             ),
                           menu(
-                            eps.isEmpty
+                            streams.isEmpty && officialEpisode != null
+                                ? 'Abrir no Globoplay · T${seasons[seasonIndex]['season_number']} E${eps[episodeIndex]['episode_number']}'
+                                : eps.isEmpty
                                 ? 'Assistir'
                                 : 'T${seasons[seasonIndex]['season_number']} EP ${eps[episodeIndex]['episode_number']}${eps[episodeIndex]['name'] == null ? '' : ' - ${eps[episodeIndex]['name']}'}',
                             Icons.play_arrow,
-                            streams.isEmpty ||
+                            (streams.isEmpty && officialEpisode == null) ||
                                     (isTorrent &&
                                         preparation != null &&
                                         !torrentReady) ||

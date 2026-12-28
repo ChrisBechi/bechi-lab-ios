@@ -29,6 +29,12 @@ import AVFAudio
         if call.method == "info" {
           result(["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0",
                   "build": Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0])
+        } else if call.method == "openGloboplay", let id = call.arguments as? String,
+                  id.range(of: "^[1-9][0-9]{5,10}\\z", options: .regularExpression) != nil,
+                  let url = URL(string: "https://globoplay.globo.com/v/\(id)/") {
+          UIApplication.shared.open(url, options: [:]) { ok in
+            if ok { result(nil) } else { result(FlutterError(code: "OPEN", message: "Não foi possível abrir o Globoplay", details: nil)) }
+          }
         } else if call.method == "open", let raw = call.arguments as? String, let url = URL(string: raw),
                   url.scheme == "https", url.host == "github.com", url.user == nil, url.password == nil,
                   url.query == nil, url.fragment == nil, url.path.hasPrefix("/ChrisBechi/bechi-lab-ios/releases/") {

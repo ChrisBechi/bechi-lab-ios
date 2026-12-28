@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'quality_change.dart';
 
 class PlayerLoadingOverlay extends StatelessWidget {
   const PlayerLoadingOverlay({super.key, this.showProgress = true});
@@ -26,6 +27,98 @@ String playerTime(Duration duration) {
   final s = duration.isNegative ? 0 : duration.inSeconds;
   final h = s ~/ 3600;
   return '${h > 0 ? '$h:' : ''}${((s ~/ 60) % 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+class QualityLoading extends StatelessWidget {
+  const QualityLoading({
+    super.key,
+    required this.change,
+    required this.onCancel,
+  });
+  final QualityChange change;
+  final VoidCallback onCancel;
+
+  String _mb(int bytes) =>
+      (bytes / 1000000).toStringAsFixed(1).replaceAll('.', ',');
+
+  @override
+  Widget build(BuildContext context) {
+    final buffer = change.buffer;
+    final seconds = buffer?.secondsLeft;
+    final clock = playerTime(change.position);
+    final detail = switch (change.stage) {
+      QualityStage.stopping => 'Pausando em $clock',
+      QualityStage.opening => 'Abrindo o vídeo em $clock…',
+      QualityStage.preparing when buffer?.retrying == true =>
+        'Aguardando a fonte responder…',
+      QualityStage.preparing when buffer?.remaining == 0 =>
+        'Conferindo o índice do vídeo…',
+      QualityStage.preparing when seconds != null =>
+        'Tempo estimado · ${playerTime(Duration(seconds: seconds))}',
+      QualityStage.preparing => 'Preparando a reprodução em $clock…',
+    };
+    return SafeArea(
+      minimum: const EdgeInsets.fromLTRB(24, 58, 24, 6),
+      child: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${change.restoring ? "Voltando para" : "Carregando"} ${change.label}',
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                LinearProgressIndicator(
+                  key: const Key('quality-buffer'),
+                  value: buffer?.fraction,
+                  semanticsLabel: 'Buffer para reprodução',
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(6),
+                  backgroundColor: Colors.white24,
+                  color: Colors.lightBlueAccent,
+                ),
+                const SizedBox(height: 10),
+                if (buffer != null)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    children: [
+                      Text(
+                        '${(buffer.fraction * 100).floor()}% · ${_mb(buffer.received)} de ${_mb(buffer.requiredBytes)} MB',
+                      ),
+                      if (buffer.remaining > 0)
+                        Text('Faltam ${_mb(buffer.remaining)} MB'),
+                    ],
+                  ),
+                const SizedBox(height: 4),
+                Text(
+                  detail,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                if (!change.restoring)
+                  TextButton(
+                    key: const Key('quality-cancel'),
+                    onPressed: onCancel,
+                    child: const Text('Cancelar'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class PlayerPill extends StatelessWidget {

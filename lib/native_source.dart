@@ -4,6 +4,7 @@ import 'dart:math';
 import 'hosted_source.dart';
 import 'bechi_api.dart';
 import 'source_case.dart';
+import 'quality_change.dart';
 import 'sbt_fairplay.dart';
 import 'sbt_widevine.dart';
 
@@ -941,16 +942,7 @@ class NativeSourceSession {
         );
       }
       if (_original != null) {
-        await api.mediaState(
-          _original!.replace(
-            queryParameters: {
-              ..._original!.queryParameters,
-              'lease': '1',
-              'lease_id': _leaseId,
-            },
-          ),
-          scope: scope,
-        );
+        await _originalLease(_original!, active: true, parent: scope);
       }
     } on ApiFailure {
       /* A later heartbeat retries transient network loss. */
@@ -1061,15 +1053,7 @@ class NativeSourceSession {
         );
       }
       if (_original != null) {
-        await api.mediaState(
-          _original!.replace(
-            queryParameters: {
-              ..._original!.queryParameters,
-              'lease': '0',
-              'lease_id': _leaseId,
-            },
-          ),
-        );
+        await _originalLease(_original!, active: false);
       }
     } on ApiFailure {
       /* The server also expires abandoned leases. */
@@ -1078,7 +1062,80 @@ class NativeSourceSession {
     _original = null;
   }
 
-  Future<Uri> prepareQuality(String raw) async {
+  Future<void> _originalLease(
+    Uri uri, {
+    required bool active,
+    CancelScope? parent,
+  }) async {
+    final request = CancelScope();
+    final unlink = parent?.listen(request.cancel);
+    try {
+      await api
+          .mediaState(
+            uri.replace(
+              queryParameters: {
+                ...uri.queryParameters,
+                'lease': active ? '1' : '0',
+                'lease_id': _leaseId,
+              },
+            ),
+            scope: request,
+          )
+          .timeout(Duration(seconds: active ? 10 : 3));
+    } on TimeoutException {
+      if (active) {
+        throw const ApiFailure(
+          'TIMEOUT',
+          'O servidor demorou a reservar o vídeo.',
+        );
+      }
+    } on ApiFailure {
+      // An old lease also expires server-side. It must not block HLS recovery.
+      if (active) rethrow;
+    } finally {
+      unlink?.call();
+      request.cancel();
+    }
+    parent?.check();
+  }
+
+  Future<Uri> prepareQuality(
+    String raw, {
+    Duration? at,
+    CancelScope? cancellation,
+    void Function(QualityBuffer)? onProgress,
+  }) async {
+    scope.check();
+    final target = at ?? position;
+    cancellation?.check();
+    final operation = CancelScope();
+    final unlink = scope.listen(operation.cancel);
+    final unlinkChange = cancellation?.listen(operation.cancel);
+    try {
+      return await _prepareQuality(
+        raw,
+        target,
+        operation,
+        onProgress,
+      ).timeout(preparationTimeout);
+    } on TimeoutException {
+      operation.cancel();
+      throw const ApiFailure(
+        'PREPARATION_TIMEOUT',
+        'O arquivo original demorou a preparar.',
+      );
+    } finally {
+      unlink();
+      unlinkChange?.call();
+    }
+  }
+
+  Future<Uri> _prepareQuality(
+    String raw,
+    Duration target,
+    CancelScope operation,
+    void Function(QualityBuffer)? onProgress,
+  ) async {
     final uri = Uri.tryParse(raw);
     if (uri == null ||
         !acceptsMediaUri(uri) ||
@@ -1086,44 +1143,41 @@ class NativeSourceSession {
         uri.hasFragment) {
       throw const ApiFailure('NATIVE_SOURCE', 'Qualidade inválida.');
     }
-    if (_original != null) {
-      await api.mediaState(
-        _original!.replace(
-          queryParameters: {
-            ..._original!.queryParameters,
-            'lease': '0',
-            'lease_id': _leaseId,
-          },
-        ),
-      );
+    if (_original != null && uri != _original) {
+      final previous = _original!;
       _original = null;
+      await _originalLease(previous, active: false, parent: operation);
+      operation.check();
     }
     if (uri.origin == api.origin && uri.path.endsWith('/original.mkv')) {
-      final deadline = DateTime.now().add(preparationTimeout);
+      // Keep the range fixed even if the old decoder reports a final zero.
+      final status = uri.replace(
+        queryParameters: {
+          ...uri.queryParameters,
+          'status': '1',
+          'position_ms': '${target.isNegative ? 0 : target.inMilliseconds}',
+        },
+      );
       for (;;) {
-        scope.check();
-        if (DateTime.now().isAfter(deadline)) {
+        operation.check();
+        final result = await api.mediaState(status, scope: operation);
+        operation.check();
+        if (result['ready'] is! bool) {
           throw const ApiFailure(
-            'PREPARATION_TIMEOUT',
-            'O arquivo original demorou a preparar.',
+            'QUALITY_PROGRESS',
+            'O servidor não informou o estado do vídeo.',
           );
         }
-        final result = await api.mediaState(
-          uri.replace(
-            queryParameters: {
-              ...uri.queryParameters,
-              'status': '1',
-              'position_ms': '${position.inMilliseconds}',
-            },
-          ),
-          scope: scope,
-        );
+        final buffer = QualityBuffer.parse(result);
+        if (buffer != null) onProgress?.call(buffer);
+        operation.check();
         if (result['ready'] == true) break;
         onStatus('Preparando a qualidade original…');
-        await scope.delay(pollInterval);
+        await operation.delay(pollInterval);
       }
       _original = uri;
-      await heartbeat();
+      await _originalLease(uri, active: true, parent: operation);
+      operation.check();
     }
     return uri;
   }

@@ -1,11 +1,29 @@
 import 'package:flutter/material.dart';
+import 'web_mobile_style.dart';
 
-enum LoadingScreen { home, search, catalog, library, details, live, account }
+enum LoadingScreen {
+  home,
+  search,
+  catalog,
+  library,
+  details,
+  live,
+  account,
+  profiles,
+  release,
+  filters,
+  related,
+  continueCard,
+}
 
 /// Each destination has its own geometry; no artificial loading delay.
 class ScreenLoading extends StatefulWidget {
-  const ScreenLoading(this.screen, {super.key});
+  const ScreenLoading(this.screen, {super.key}) : nextRow = false;
+  const ScreenLoading.nextRow({super.key, required bool search})
+    : screen = search ? LoadingScreen.search : LoadingScreen.catalog,
+      nextRow = true;
   final LoadingScreen screen;
+  final bool nextRow;
   @override
   State<ScreenLoading> createState() => _ScreenLoadingState();
 }
@@ -50,15 +68,23 @@ class _ScreenLoadingState extends State<ScreenLoading>
   );
   @override
   Widget build(BuildContext context) => Semantics(
-    label: switch (widget.screen) {
-      LoadingScreen.home => 'Carregando início',
-      LoadingScreen.search => 'Carregando resultados da busca',
-      LoadingScreen.details => 'Carregando detalhes do título',
-      LoadingScreen.live => 'Carregando canais e programação',
-      LoadingScreen.account => 'Carregando configurações da conta',
-      LoadingScreen.catalog => 'Carregando catálogo',
-      LoadingScreen.library => 'Carregando sua lista',
-    },
+    label: widget.nextRow
+        ? 'Carregando mais títulos'
+        : switch (widget.screen) {
+            LoadingScreen.home => 'Carregando início',
+            LoadingScreen.search => 'Carregando resultados da busca',
+            LoadingScreen.details => 'Carregando detalhes do título',
+            LoadingScreen.live => 'Carregando canais e programação',
+            LoadingScreen.account => 'Carregando configurações da conta',
+            LoadingScreen.catalog => 'Carregando catálogo',
+            LoadingScreen.library => 'Carregando sua lista',
+            LoadingScreen.continueCard =>
+              'Carregando mais títulos em andamento',
+            LoadingScreen.filters => 'Carregando filtros',
+            LoadingScreen.related => 'Carregando títulos semelhantes',
+            LoadingScreen.profiles => 'Carregando perfis',
+            LoadingScreen.release => 'Consultando atualizações',
+          },
     liveRegion: true,
     child: ExcludeSemantics(
       child: IgnorePointer(
@@ -68,52 +94,111 @@ class _ScreenLoadingState extends State<ScreenLoading>
               Opacity(opacity: .48 + _pulse.value * .26, child: child),
           child: LayoutBuilder(
             builder: (context, box) {
-              final width = box.maxWidth,
-                  inset = (width * .036).clamp(12.0, 24.0);
-              Widget rail({bool landscape = false}) => Padding(
-                padding: EdgeInsets.only(left: inset, bottom: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    line(width * .4, 18),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+              final layout = MobileLayout(context);
+              final width = box.maxWidth, inset = layout.gutter;
+              final scaler = MediaQuery.textScalerOf(context);
+              Widget rail({bool landscape = false, bool resume = false}) {
+                final cardWidth = landscape
+                    ? layout.previewWidth
+                    : layout.coverWidth;
+                final artHeight = cardWidth * (landscape ? 9 / 16 : 1.5);
+                final captionHeight =
+                    scaler.scale(11) * 1.28 * (resume ? 3 : 2);
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: inset,
+                    top: widget.screen == LoadingScreen.live ? 16 : 20,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      line(
+                        width * (resume ? .55 : .38),
+                        layout.railTitle * 1.2,
+                      ),
+                      SizedBox(
+                        height: artHeight + 6 + captionHeight,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: (width / cardWidth).ceil(),
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (_, _) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              block(cardWidth, artHeight),
+                              const SizedBox(height: 6),
+                              block(cardWidth * .76, 10),
+                              if (resume) ...[
+                                const SizedBox(height: 5),
+                                block(cardWidth * .45, 9),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              Widget filters(double w) => Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (var i = 0; i < 4; i++)
+                    SizedBox(
+                      width: (w - 10) / 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (var i = 0; i < 5; i++)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 9),
-                              child: block(
-                                landscape ? width * .44 : width * .26,
-                                landscape ? width * .25 : width * .39,
-                              ),
-                            ),
+                          block(i == 1 ? 28 : 64, scaler.scale(11) * 1.35),
+                          const SizedBox(height: 5),
+                          block(double.infinity, 44),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                ],
               );
-              Widget grid() => Padding(
-                padding: EdgeInsets.symmetric(horizontal: inset),
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: 9,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: width < 360
-                        ? 2
-                        : width > 700
-                        ? 5
-                        : 3,
-                    childAspectRatio: 2 / 3,
-                    crossAxisSpacing: 9,
-                    mainAxisSpacing: 10,
+              Widget grid({bool search = false}) {
+                final cols = layout.columns;
+                final posterHeight =
+                    (width - 2 * inset - 9 * (cols - 1)) / cols * 1.5;
+                return Padding(
+                  padding: widget.nextRow
+                      ? EdgeInsets.symmetric(horizontal: inset)
+                      : EdgeInsets.all(inset),
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    primary: false,
+                    padding: EdgeInsets.zero,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: widget.nextRow ? cols : cols * 3,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisExtent:
+                          posterHeight +
+                          (search ? 0 : 8 + scaler.scale(12) * 2 * 1.3),
+                      crossAxisSpacing: 9,
+                      mainAxisSpacing: 9,
+                    ),
+                    itemBuilder: (_, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        block(double.infinity, posterHeight),
+                        if (!search) ...[
+                          const SizedBox(height: 8),
+                          FractionallySizedBox(
+                            widthFactor: .76,
+                            child: block(double.infinity, 10),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                  itemBuilder: (_, _) =>
-                      block(double.infinity, double.infinity),
-                ),
-              );
+                );
+              }
+
               return SingleChildScrollView(
                 key: ValueKey('skeleton-${widget.screen.name}'),
                 physics: const NeverScrollableScrollPhysics(),
@@ -121,176 +206,265 @@ class _ScreenLoadingState extends State<ScreenLoading>
                   LoadingScreen.home => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      block(width, (width * .52).clamp(190, 360), radius: 0),
-                      Padding(
-                        padding: EdgeInsets.all(inset),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            line(width * .7, 26),
-                            line(width * .62),
-                            line(width * .88),
-                            line(width * .76),
-                            const SizedBox(height: 12),
-                            Row(
+                      Stack(
+                        children: [
+                          block(width, layout.artHeight, radius: 0),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              layout.artCopy,
+                              inset,
+                              4,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(child: block(0, 44)),
-                                const SizedBox(width: 10),
-                                Expanded(child: block(0, 44)),
+                                line(width * .7, 26),
+                                line(width * .62),
+                                line(width * .88),
+                                line(width * .76),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(child: block(0, 44)),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: block(0, 44)),
+                                  ],
+                                ),
                               ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                       rail(),
                       rail(),
                     ],
                   ),
-                  LoadingScreen.search => Column(
+                  // SearchPage already owns the input and chips above this results area.
+                  LoadingScreen.search => grid(search: true),
+                  LoadingScreen.filters => filters(width),
+                  LoadingScreen.continueCard => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Padding(
-                        padding: EdgeInsets.all(inset),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            line(100, 22),
-                            block(width, 44),
-                            const SizedBox(height: 18),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                block(100, 32),
-                                block(125, 32),
-                                block(78, 32),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      grid(),
+                      block(layout.previewWidth, layout.previewWidth * 9 / 16),
+                      const SizedBox(height: 6),
+                      line(layout.previewWidth * .8, 10),
+                      line(layout.previewWidth * .5, 8),
                     ],
                   ),
-                  LoadingScreen.catalog => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.all(inset),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            line(100, 24),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  for (var i = 0; i < 4; i++)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 8),
-                                      child: block(92, 36),
-                                    ),
-                                ],
+                  LoadingScreen.catalog =>
+                    widget.nextRow
+                        ? grid()
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  inset,
+                                  16,
+                                  inset,
+                                  9,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    line(100, 28),
+                                    const SizedBox(height: 2),
+                                    filters(width - 2 * inset),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      grid(),
-                    ],
-                  ),
+                              grid(),
+                            ],
+                          ),
                   LoadingScreen.library => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Padding(
-                        padding: EdgeInsets.all(inset),
-                        child: line(130, 24),
-                      ),
-                      rail(landscape: true),
                       rail(),
+                      rail(landscape: true, resume: true),
                       rail(),
                     ],
                   ),
                   LoadingScreen.details => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      block(width, (width * .55).clamp(210, 400), radius: 0),
-                      Padding(
-                        padding: EdgeInsets.all(inset),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            line(width * .8, 26),
-                            line(width * .62),
-                            const SizedBox(height: 8),
-                            block(74, 26),
-                            const SizedBox(height: 20),
-                            line(width * .9),
-                            line(width * .85),
-                            line(width * .7),
-                            const SizedBox(height: 22),
-                            Row(
+                      Stack(
+                        children: [
+                          block(width, layout.artHeight, radius: 0),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              layout.artCopy,
+                              inset,
+                              16,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                block(34, 34),
-                                const SizedBox(width: 16),
-                                block(34, 34),
-                                const SizedBox(width: 16),
-                                block(34, 34),
+                                line(width * .8, 26),
+                                line(width * .62),
+                                const SizedBox(height: 8),
+                                block(74, 26),
+                                const SizedBox(height: 20),
+                                line(width * .9),
+                                line(width * .85),
+                                line(width * .7),
+                                const SizedBox(height: 22),
+                                Row(
+                                  children: [
+                                    block(34, 34),
+                                    const SizedBox(width: 16),
+                                    block(34, 34),
+                                    const SizedBox(width: 16),
+                                    block(34, 34),
+                                  ],
+                                ),
+                                const SizedBox(height: 24),
+                                for (var i = 0; i < 4; i++)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 9),
+                                    child: block(width, 44),
+                                  ),
                               ],
                             ),
-                            const SizedBox(height: 24),
-                            for (var i = 0; i < 4; i++)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 9),
-                                child: block(width, 44),
-                              ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                   LoadingScreen.live => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
-                        padding: EdgeInsets.all(inset),
+                        padding: EdgeInsets.fromLTRB(inset, 16, inset, 0),
                         child: Row(
                           children: [
-                            block(32, 32),
-                            const SizedBox(width: 12),
-                            block(110, 24),
-                            const Spacer(),
-                            block(100, 38),
+                            block(26, 26),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: block(106, 24),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            block(96, 40),
                           ],
                         ),
                       ),
-                      rail(landscape: true),
-                      rail(landscape: true),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: inset),
-                        child: line(120, 20),
-                      ),
-                      grid(),
+                      for (var i = 0; i < 4; i++) rail(landscape: true),
                     ],
                   ),
-                  LoadingScreen.account => Padding(
-                    padding: EdgeInsets.all(inset),
+                  LoadingScreen.related => Column(
+                    children: [
+                      for (var i = 0; i < 8; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              block(40, 56, radius: 4),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: block(
+                                    width * (i.isEven ? .45 : .60),
+                                    16,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  LoadingScreen.profiles => Padding(
+                    padding: const EdgeInsets.all(16),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SizedBox(height: 16),
-                        block(70, 70, radius: 35),
-                        const SizedBox(height: 20),
-                        line(160, 20),
-                        const SizedBox(height: 20),
-                        for (var i = 0; i < 7; i++)
+                        line(212, 26),
+                        for (var i = 0; i < 3; i++)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
                             child: Row(
                               children: [
-                                block(26, 26),
-                                const SizedBox(width: 14),
-                                Expanded(child: block(0, 42)),
-                                const SizedBox(width: 22),
-                                block(38, 20),
+                                block(40, 40, radius: 20),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: block(100, 16),
+                                  ),
+                                ),
+                                block(18, 18),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: 16),
+                        block(148, 44),
+                      ],
+                    ),
+                  ),
+                  LoadingScreen.release => Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Center(child: block(56, 42)),
+                        const SizedBox(height: 20),
+                        line(200, 18),
+                        const SizedBox(height: 6),
+                        line(width * .78),
+                        line(width * .52),
+                      ],
+                    ),
+                  ),
+                  LoadingScreen.account => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < 4; i++)
+                          SizedBox(
+                            height: 72,
+                            child: Row(
+                              children: [
+                                block(24, 24),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      line(i == 1 ? 188 : 125, 15),
+                                      block(150, 11),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                block(16, 16),
+                              ],
+                            ),
+                          ),
+                        for (var i = 0; i < 5; i++)
+                          SizedBox(
+                            height: 56,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: block(i < 2 ? 182 : 126, 15),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                block(
+                                  i < 2 ? 44 : 78,
+                                  i < 2 ? 24 : 16,
+                                  radius: i < 2 ? 12 : 5,
+                                ),
                               ],
                             ),
                           ),

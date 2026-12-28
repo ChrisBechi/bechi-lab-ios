@@ -38,6 +38,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets(
+    'Pagination keeps the loaded page and adds just one row without filters',
+    (tester) async {
+      for (final search in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                slivers: [
+                  const SliverToBoxAdapter(child: Text('Já exibido')),
+                  SliverToBoxAdapter(
+                    child: ScreenLoading.nextRow(search: search),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(find.text('Já exibido'), findsOneWidget);
+        final grid = tester.widget<GridView>(find.byType(GridView));
+        final layout =
+            grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+        expect(
+          grid.childrenDelegate.estimatedChildCount,
+          layout.crossAxisCount,
+        );
+        expect(find.byType(Wrap), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
   testWidgets('Reduced motion leaves loading static and accessible', (
     tester,
   ) async {

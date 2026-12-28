@@ -18,6 +18,7 @@ import 'fairplay_player.dart';
 import 'widevine_player.dart';
 import 'tv_cast.dart';
 import 'tv_cast_dialog.dart';
+import 'quality_change.dart';
 
 String? episodeAction(
   Map<String, dynamic>? data,
@@ -112,12 +113,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
           title: 'Bechi Native',
         ),
       );
-  late final VideoController controller = VideoController(
-    player,
-    configuration: const VideoControllerConfiguration(
-      enableHardwareAcceleration: true,
-    ),
-  );
+  late final VideoController controller;
   late final NativeSourceSession session =
       widget.preparedSession ??
       NativeSourceSession(
@@ -201,11 +197,14 @@ class NativePlayerPageState extends State<NativePlayerPage>
   Timer? hideTimer, progressTimer;
   double? dragging;
   final startup = Stopwatch();
+  final _start = PlaybackStart();
+  int _transportRevision = 0;
   int? firstFrameMs;
   bool mediaLoaded = false;
   TvSender? _castSender;
   bool _onTV = false;
   Uri? _qualityUri;
+  QualityChange? _qualityChange;
   final recovery = PlaybackRecovery();
   final diagnostics = PlaybackDiagnostics();
   bool userPaused = false, reporting = false;
@@ -216,9 +215,36 @@ class NativePlayerPageState extends State<NativePlayerPage>
   bool resumeRetried = false;
   Timer? stallTimer;
   Future<void> togglePlayback() async {
+    _transportRevision++;
     pendingResume = null;
     userPaused = player.state.playing;
+    lastAdvance = DateTime.now();
     await player.playOrPause();
+  }
+
+  Future<void> _restartFrozenClock() async {
+    final generation = revision, transport = _transportRevision;
+    bool active() =>
+        mounted &&
+        !closing &&
+        !busy &&
+        !_onTV &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        mediaLoaded &&
+        !userPaused &&
+        error == null &&
+        !player.state.completed &&
+        generation == revision &&
+        transport == _transportRevision;
+    if (!active()) return;
+    diagnostics.record('startup_retry');
+    try {
+      // Re-signal the current decoder without opening a second connection.
+      await player.pause().timeout(const Duration(seconds: 2));
+      if (active()) await player.play().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // The bounded recovery timer handles an unresponsive decoder.
+    }
   }
 
   Future<bool> recover(Object failure) async {
@@ -319,7 +345,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.position.listen((v) {
-        if (closing || _onTV) return;
+        if (closing || _onTV || _qualityChange != null) return;
         final resume = pendingResume;
         if (resume != null) {
           if (!mediaLoaded || v <= resume + const Duration(milliseconds: 200)) {
@@ -333,7 +359,8 @@ class NativePlayerPageState extends State<NativePlayerPage>
         if (mediaLoaded &&
             firstFrameMs == null &&
             v.inMilliseconds > 0 &&
-            (player.state.width ?? 0) > 0) {
+            (player.state.width ?? 0) > 0 &&
+            (widget.source.isLive || _start.observe(v))) {
           firstFrameMs = startup.elapsedMilliseconds;
           diagnostics.record('playing');
           if (widget.source.isLive) {
@@ -350,7 +377,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.duration.listen((v) {
-        if (closing || _onTV) return;
+        if (closing || _onTV || _qualityChange != null) return;
         session.duration = v;
         if (mounted) setState(() {});
       }),
@@ -370,6 +397,11 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     subscriptions.add(
       player.stream.error.listen((message) {
+        final change = _qualityChange;
+        if (change != null) {
+          change.decoderFailed();
+          return;
+        }
         if (mounted && !closing && !_onTV && !recovery.running) {
           final failedToOpen = message.toLowerCase().contains('failed to open');
           errorCode = failedToOpen ? 'MEDIA_OPEN' : 'PLAYBACK';
@@ -458,6 +490,8 @@ class NativePlayerPageState extends State<NativePlayerPage>
     });
     stallTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_onTV ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          _qualityChange != null ||
           busy ||
           closing ||
           !mediaLoaded ||
@@ -466,6 +500,19 @@ class NativePlayerPageState extends State<NativePlayerPage>
         return;
       }
       final resume = pendingResume;
+      final elapsed = DateTime.now().difference(lastAdvance);
+      final starting =
+          !widget.source.isLive &&
+          firstFrameMs == null &&
+          resume == null &&
+          !player.state.completed &&
+          playback?.fairplay == null &&
+          playback?.widevine == null &&
+          (player.state.playing || _start.retried);
+      if (starting && !player.state.buffering && _start.needsRestart(elapsed)) {
+        unawaited(_restartFrozenClock());
+        return;
+      }
       if (resume != null &&
           !resumeRetried &&
           DateTime.now().difference(lastAdvance) >=
@@ -475,9 +522,8 @@ class NativePlayerPageState extends State<NativePlayerPage>
         unawaited(_retryC7Resume(resume, revision));
         return;
       }
-      if ((player.state.buffering || resume != null) &&
-          DateTime.now().difference(lastAdvance) >
-              const Duration(seconds: 25)) {
+      if ((player.state.buffering || resume != null || starting) &&
+          elapsed > const Duration(seconds: 25)) {
         lastAdvance = DateTime.now();
         unawaited(
           recover(
@@ -495,6 +541,16 @@ class NativePlayerPageState extends State<NativePlayerPage>
         );
       }
     });
+    // Bind the video surface before a preloaded session starts on first launch.
+    if (player.platform is! FairPlayPlayer &&
+        player.platform is! WidevinePlayer) {
+      controller = VideoController(
+        player,
+        configuration: const VideoControllerConfiguration(
+          enableHardwareAcceleration: true,
+        ),
+      );
+    }
     unawaited(open());
   }
 
@@ -539,6 +595,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     startup.reset();
     startup.start();
     firstFrameMs = null;
+    _start.reset();
     pendingResume = null;
     resumeRetried = false;
     mediaLoaded = false;
@@ -747,6 +804,8 @@ class NativePlayerPageState extends State<NativePlayerPage>
 
   Future<void> seek(Duration value) async {
     if (playback?.isLive == true) return;
+    _transportRevision++;
+    lastAdvance = DateTime.now();
     pendingResume = null;
     final duration = player.state.duration.inMilliseconds;
     if (duration <= 0) return;
@@ -783,6 +842,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     if (closing) return;
     setState(() => closing = true);
     revision++;
+    _qualityChange?.scope.cancel();
     hideTimer?.cancel();
     progressTimer?.cancel();
     stallTimer?.cancel();
@@ -810,6 +870,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
     );
     closing = true;
     revision++;
+    _qualityChange?.scope.cancel();
     hideTimer?.cancel();
     progressTimer?.cancel();
     stallTimer?.cancel();
@@ -973,7 +1034,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
 
   Future<void> chooseQuality() async {
     final p = playback;
-    if (p == null || p.variants.isEmpty || busy) return;
+    if (p == null || p.variants.isEmpty || busy || closing || !mediaLoaded) {
+      return;
+    }
+    final openedAt = revision;
     hideTimer?.cancel();
     final picked = await _playerSheet<Map<String, dynamic>>(
       context: context,
@@ -1009,41 +1073,135 @@ class NativePlayerPageState extends State<NativePlayerPage>
         ),
       ),
     );
-    if (!mounted || closing) return;
+    if (!mounted || closing || busy || revision != openedAt || playback != p) {
+      return;
+    }
     if (picked == null) {
       scheduleHide();
       return;
     }
     final u = Uri.tryParse('${picked['url']}');
     if (u == null || !session.acceptsMediaUri(u)) return;
+    final previous = _qualityUri ?? Uri.parse(p.url);
+    if (previous == u) {
+      setState(() => quality = '${picked['label']}');
+      scheduleHide();
+      return;
+    }
+    final generation = ++revision;
+    final position = pendingResume ?? player.state.position;
+    final playing = player.state.playing && !userPaused;
+    final oldLabel = quality;
+    final label = '${picked['label']}';
+    bool active() => mounted && !closing && revision == generation;
+    hideTimer?.cancel();
     pendingResume = null;
-    setState(() => busy = true);
-    final position = player.state.position;
-    final wasPlaying = player.state.playing;
-    try {
-      session.position = position;
-      final prepared = await session.prepareQuality(u.toString());
-      await player.open(
-        Media(
-          prepared.toString(),
-          httpHeaders: widget.api.mediaHeaders(prepared),
-          start: position,
-        ),
-        play: wasPlaying,
+    checkpoint = session.position = position;
+    if (player.state.duration > Duration.zero) {
+      session.duration = player.state.duration;
+    }
+    unawaited(session.saveProgress());
+
+    Future<void> switchTo(
+      Uri url,
+      String name, {
+      bool restoring = false,
+    }) async {
+      final change = QualityChange(
+        label: name,
+        position: position,
+        playing: playing,
+        restoring: restoring,
       );
-      if (mounted) {
-        setState(() {
-          _qualityUri = prepared;
-          quality = '${picked['label']}';
-        });
+      setState(() {
+        busy = true;
+        error = null;
+        mediaLoaded = false;
+        audioChosen = false;
+        _qualityChange = change;
+      });
+      diagnostics.record(restoring ? 'quality_restore' : 'quality_change');
+      try {
+        await change.run(
+          stop: player.stop,
+          prepare: (progress) => session.prepareQuality(
+            url.toString(),
+            at: position,
+            cancellation: change.scope,
+            onProgress: progress,
+          ),
+          open: (prepared, start, play) => player.open(
+            Media(
+              prepared.toString(),
+              httpHeaders: prepared.toString() == p.url
+                  ? p.headers
+                  : widget.api.mediaHeaders(prepared),
+              start: start,
+            ),
+            play: play,
+          ),
+          frame: () => (
+            hasVideo: (player.state.width ?? 0) > 0,
+            buffering: player.state.buffering,
+            position: player.state.position,
+            duration: player.state.duration,
+          ),
+          seek: player.seek,
+          changed: () {
+            if (active() && _qualityChange == change) setState(() {});
+          },
+        );
+        if (!active()) return;
+        _qualityUri = url.toString() == p.url ? null : url;
+        quality = name;
+        checkpoint = session.position = player.state.position;
+        session.duration = player.state.duration;
+        userPaused = !playing;
+        mediaLoaded = true;
+        lastAdvance = DateTime.now();
+        if (playing) firstFrameMs ??= startup.elapsedMilliseconds;
+        diagnostics.record('quality_ready');
+      } finally {
+        change.scope.cancel();
       }
-    } catch (_) {
-      if (mounted) {
-        setState(() => error = 'Não foi possível mudar a qualidade.');
+    }
+
+    try {
+      await switchTo(u, label);
+    } catch (failure) {
+      if (!active()) return;
+      final cancelled =
+          failure is ApiFailure &&
+          failure.code == 'CANCELLED' &&
+          _qualityChange?.failed != true;
+      diagnostics.record(cancelled ? 'quality_cancelled' : 'quality_failed');
+      try {
+        await switchTo(previous, oldLabel, restoring: true);
+        if (mounted && active() && !cancelled) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Não foi possível abrir $label. Voltamos para $oldLabel.',
+              ),
+            ),
+          );
+        }
+      } catch (_) {
+        if (active()) {
+          errorCode = 'QUALITY_OPEN';
+          error =
+              'Não foi possível retomar o vídeo. Tente novamente ou escolha outra fonte.';
+        }
       }
     } finally {
-      if (mounted) setState(() => busy = false);
-      scheduleHide();
+      if (active()) {
+        setState(() {
+          _qualityChange = null;
+          busy = false;
+          controls = true;
+        });
+        scheduleHide();
+      }
     }
   }
 
@@ -1515,9 +1673,11 @@ class NativePlayerPageState extends State<NativePlayerPage>
                         ),
                       ),
               ),
-              if (_episodeSwipeLoading)
+              if (_episodeSwipeLoading || _qualityChange != null)
                 Positioned.fill(
-                  child: PlayerLoadingOverlay(showProgress: error == null),
+                  child: PlayerLoadingOverlay(
+                    showProgress: _qualityChange == null && error == null,
+                  ),
                 ),
               if (visible)
                 const IgnorePointer(
@@ -1624,6 +1784,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                                   onRestart: ready
                                       ? () async {
                                           await seek(Duration.zero);
+                                          userPaused = false;
                                           await player.play();
                                         }
                                       : null,
@@ -1646,7 +1807,9 @@ class NativePlayerPageState extends State<NativePlayerPage>
                     ),
                   ),
                 ),
-              if (!_episodeSwipeLoading &&
+              if (_qualityChange case final change?)
+                QualityLoading(change: change, onCancel: change.scope.cancel)
+              else if (!_episodeSwipeLoading &&
                   (busy || state.buffering) &&
                   error == null)
                 Center(

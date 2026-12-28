@@ -48,7 +48,7 @@ class _DetailPanelState extends State<DetailPanel> {
             );
           }
           if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator.adaptive());
+            return const ScreenLoading(LoadingScreen.related);
           }
           final rows = jsonRows(snap.data);
           if (rows.isEmpty) {

@@ -1,5 +1,35 @@
 import 'bechi_api.dart';
 
+/// The initial timestamp can be the saved seek point of a frozen decoder.
+class PlaybackStart {
+  Duration? _first;
+  bool advanced = false;
+  bool retried = false;
+
+  void reset() {
+    _first = null;
+    advanced = retried = false;
+  }
+
+  bool observe(Duration position) {
+    final previous = _first;
+    if (previous == null || position < previous) {
+      _first = position;
+    } else if (position - previous >= const Duration(milliseconds: 200)) {
+      advanced = true;
+    }
+    return advanced;
+  }
+
+  bool needsRestart(Duration sinceAdvance) {
+    if (advanced || retried || sinceAdvance < const Duration(seconds: 5)) {
+      return false;
+    }
+    retried = true;
+    return true;
+  }
+}
+
 /// No retries for verification, permission, DRM or absent-media failures.
 class PlaybackRecovery {
   int attempts = 0;

@@ -974,13 +974,20 @@ class _FeedState extends State<Feed> {
                         (rail['id'] == 'continue' && cursor != null ? 1 : 0),
                     separatorBuilder: (_, _) => const SizedBox(width: 8),
                     itemBuilder: (_, i) => i == rows.length
-                        ? Center(
-                            child: actionButton(
-                              context,
-                              pageError ?? 'Carregar mais',
-                              paging ? null : more,
-                            ),
-                          )
+                        ? paging
+                              ? SizedBox(
+                                  width: layout.previewWidth,
+                                  child: const ScreenLoading(
+                                    LoadingScreen.continueCard,
+                                  ),
+                                )
+                              : Center(
+                                  child: actionButton(
+                                    context,
+                                    pageError ?? 'Carregar mais',
+                                    more,
+                                  ),
+                                )
                         : jsonMap(rows[i]['ranking'])['position'] is num
                         ? rankedPoster(rows[i], layout.coverWidth)
                         : SizedBox(
@@ -1080,13 +1087,15 @@ class _FeedState extends State<Feed> {
           ),
           if (cursor != null)
             SliverToBoxAdapter(
-              child: Center(
-                child: actionButton(
-                  context,
-                  pageError ?? (paging ? 'Carregando…' : 'Carregar mais'),
-                  paging ? null : more,
-                ),
-              ),
+              child: paging
+                  ? ScreenLoading.nextRow(search: widget.index == 5)
+                  : Center(
+                      child: actionButton(
+                        context,
+                        pageError ?? 'Carregar mais',
+                        more,
+                      ),
+                    ),
             ),
           if (widget.bottomInset > 0)
             SliverToBoxAdapter(child: SizedBox(height: widget.bottomInset)),
