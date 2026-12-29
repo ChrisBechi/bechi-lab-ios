@@ -6,6 +6,7 @@ import 'package:bechi_player_prototype/bechi_api.dart';
 import 'package:bechi_player_prototype/native_source.dart';
 import 'package:bechi_player_prototype/player_view.dart';
 import 'package:bechi_player_prototype/player_controls.dart';
+import 'package:bechi_player_prototype/player_preview.dart';
 import 'package:bechi_player_prototype/player_tools.dart';
 import 'package:bechi_player_prototype/fairplay_player.dart';
 import 'package:bechi_player_prototype/source_case.dart';
@@ -48,6 +49,24 @@ class _TestEngine extends FairPlayPlayer {
 }
 
 void main() {
+  test('preview snaps every 10 seconds in either direction, excluding EOF', () {
+    const total = Duration(seconds: 30);
+    final frames = [
+      0,
+      9,
+      10,
+      19,
+      20,
+      30,
+      19,
+      9,
+    ].map((n) => playerPreviewPosition(Duration(seconds: n), total).inSeconds);
+    expect(frames, [0, 0, 10, 10, 20, 20, 10, 0]);
+    expect(
+      playerPreviewPosition(const Duration(milliseconds: 9999), total),
+      Duration.zero,
+    );
+  });
   test(
     'technical details distinguish buffer fill, time, language and peers',
     () {
@@ -84,60 +103,62 @@ void main() {
       expect(stale, isNot(contains('Carregado até')));
     },
   );
-  testWidgets('quality badge stays right of the title, episode and peers', (
-    tester,
-  ) async {
-    for (final size in [
-      const Size(844, 390),
-      const Size(568, 320),
-      const Size(375, 812),
-    ]) {
-      await tester.binding.setSurfaceSize(size);
-      for (final peers in [false, true]) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SafeArea(
-                child: PlayerHeading(
-                  title: 'Título de teste para o player',
-                  episode: 'T1 · E3 · Teste de reprodução',
-                  quality: 'Full HD',
-                  onBack: () {},
-                  onNext: () {},
-                  onRestart: () {},
-                  onOptions: () {},
-                  onCast: () {},
-                  connection: peers
-                      ? const TorrentSignal(
-                          status: {'usefulPeers': 8},
-                          showBuffer: false,
-                        )
-                      : null,
+  testWidgets(
+    'quality badge sits above the right-aligned title with and without peers',
+    (tester) async {
+      for (final size in [
+        const Size(844, 390),
+        const Size(568, 320),
+        const Size(375, 812),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        for (final peers in [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SafeArea(
+                  child: PlayerHeading(
+                    title: 'Título de teste para o player',
+                    episode: 'T1 · E3 · Teste de reprodução',
+                    quality: 'Full HD',
+                    onBack: () {},
+                    onNext: () {},
+                    onRestart: () {},
+                    onOptions: () {},
+                    onCast: () {},
+                    connection: peers
+                        ? const TorrentSignal(
+                            status: {'usefulPeers': 8},
+                            showBuffer: false,
+                          )
+                        : null,
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        expect(tester.takeException(), isNull);
-        final info = tester.getRect(find.byKey(const Key('player-info')));
-        final badge = tester.getRect(
-          find.byKey(const Key('player-quality-badge')),
-        );
-        expect(badge.left, greaterThanOrEqualTo(info.right));
-        expect(badge.right, lessThanOrEqualTo(size.width));
-        expect(badge.center.dy, closeTo(info.center.dy, .5));
-        expect(
-          find.text('8 peers disponíveis'),
-          peers ? findsOneWidget : findsNothing,
-        );
-        expect(
-          tester.getRect(find.text('Full HD')).left,
-          greaterThan(info.right),
-        );
+          );
+          expect(tester.takeException(), isNull);
+          final info = tester.getRect(find.byKey(const Key('player-info')));
+          final badge = tester.getRect(
+            find.byKey(const Key('player-quality-badge')),
+          );
+          final title = tester.getRect(
+            find.text('Título de teste para o player'),
+          );
+          expect(badge.bottom, lessThanOrEqualTo(title.top - 3));
+          expect(badge.right, closeTo(info.right, .5));
+          expect(info.right, lessThanOrEqualTo(size.width));
+          expect(badge.top, greaterThanOrEqualTo(0));
+          expect(
+            find.text('8 peers disponíveis'),
+            peers ? findsOneWidget : findsNothing,
+          );
+          expect(title.right, closeTo(badge.right, .5));
+        }
       }
-    }
-    await tester.binding.setSurfaceSize(null);
-  });
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
   for (final mode in [
     'ready',
     'tools',
@@ -223,21 +244,24 @@ void main() {
         );
         await tester.pumpAndSettle();
         if (['tools', 'noQuality', 'noTime', 'noReadings'].contains(mode)) {
-          expect(
-            find.textContaining('Termina às'),
-            api.preferences['show_end_time'] ? findsOneWidget : findsNothing,
-          );
+          expect(find.textContaining('Termina às'), findsNothing);
+          expect(find.textContaining('Buffer '), findsNothing);
+          expect(find.text('Carga do buffer'), findsNothing);
           expect(
             find.text('SD'),
             api.preferences['show_quality'] ? findsOneWidget : findsNothing,
           );
           expect(find.textContaining('854 × 480'), findsNothing);
-          if (mode == 'noQuality' || mode == 'tools') {
+          {
             final before = commands.length;
             await tester.tap(find.byKey(const Key('player-information')));
             await tester.pumpAndSettle();
             expect(find.text('Informações da reprodução'), findsOneWidget);
             expect(find.text('854 × 480'), findsOneWidget);
+            expect(
+              find.text('Termina às'),
+              api.preferences['show_end_time'] ? findsOneWidget : findsNothing,
+            );
             await tester.pump(const Duration(seconds: 5));
             await tester.tap(find.byType(CloseButton));
             await tester.pumpAndSettle();
@@ -260,6 +284,23 @@ void main() {
           await touch.moveBy(const Offset(20, 0));
           await tester.pump();
           expect(key.currentState!.dragging, isNotNull);
+          final track = tester.getRect(bar);
+          for (final fraction in [.25, .75, .99, .01, .5]) {
+            await touch.moveTo(
+              Offset(track.left + track.width * fraction, track.center.dy),
+            );
+            await tester.pump();
+            final slider = tester.widget<Slider>(bar);
+            final target = track.left + track.width * slider.value / slider.max;
+            final preview = find.byType(PlayerSeekPreview);
+            final box = tester.getRect(preview);
+            expect(box.center.dx, closeTo(target, .5));
+            expect(track.center.dy - box.bottom, closeTo(14, .5));
+            expect(
+              tester.widget<PlayerSeekPreview>(preview).position.inSeconds,
+              slider.value ~/ 10000 * 10,
+            );
+          }
           await touch.up();
           await tester.pump();
           final options = key.currentState!.chooseOptions();

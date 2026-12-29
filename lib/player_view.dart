@@ -286,7 +286,8 @@ class NativePlayerPageState extends State<NativePlayerPage>
     } else if ((data['seek_preview'] != true || data['network_id'] != null) &&
         !player.state.buffering &&
         position.inMilliseconds > 1000) {
-      unawaited(_history.sample(player, position));
+      final sample = playerPreviewPosition(position, player.state.duration);
+      unawaited(_history.sample(player, sample));
     }
   }
 
@@ -1656,17 +1657,30 @@ class NativePlayerPageState extends State<NativePlayerPage>
           final tracks = jsonRows(
             jsonMap(playback?.metadata['stream'])['audio'],
           );
-          return playbackInformation(
-            player.state,
-            live: widget.source.isLive,
-            subtitleId: subtitleSelection,
-            torrent: session.source.sourceType == 'torrent'
-                ? torrentStatus
-                : null,
-            language: tracks.length == 1
-                ? tracks.first['language_code']?.toString()
-                : null,
+          final state = player.state;
+          final end = finishTime(
+            DateTime.now(),
+            state.position,
+            state.duration,
+            rate: state.rate,
           );
+          return {
+            if (!widget.source.isLive &&
+                widget.api.preferences['show_end_time'] != false &&
+                end.isNotEmpty)
+              'Termina às': end,
+            ...playbackInformation(
+              state,
+              live: widget.source.isLive,
+              subtitleId: subtitleSelection,
+              torrent: session.source.sourceType == 'torrent'
+                  ? torrentStatus
+                  : null,
+              language: tracks.length == 1
+                  ? tracks.first['language_code']?.toString()
+                  : null,
+            ),
+          };
         },
       ),
     );
@@ -1860,6 +1874,10 @@ class NativePlayerPageState extends State<NativePlayerPage>
         : null;
     final live = widget.source.isLive,
         ready = mediaLoaded && !busy && error == null;
+    final sleepText = _tools.remaining(DateTime.now());
+    final seekPosition = dragging == null
+        ? state.position
+        : Duration(milliseconds: dragging!.round());
     final neighbors = playerEpisodeNeighbors(
       _episodeSeasons,
       session.activeStreamId,
@@ -1961,7 +1979,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
           icon: const Icon(Icons.settings_outlined),
         ),
     ];
-    final inset = (MediaQuery.sizeOf(context).width * .045).clamp(14.0, 44.0);
+    final inset = (MediaQuery.sizeOf(context).width * .018).clamp(10.0, 18.0);
     return PopScope(
       canPop: closing,
       onPopInvokedWithResult: (didPop, result) {
@@ -2099,7 +2117,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                     if (visible)
                       SafeArea(
                         child: Padding(
-                          padding: EdgeInsets.fromLTRB(inset, 10, inset, 8),
+                          padding: EdgeInsets.fromLTRB(inset, 4, inset, 4),
                           child: Align(
                             alignment: Alignment.topCenter,
                             child: live
@@ -2309,7 +2327,7 @@ class NativePlayerPageState extends State<NativePlayerPage>
                         child: Align(
                           alignment: Alignment.bottomRight,
                           child: Padding(
-                            padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
+                            padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
                             child: information,
                           ),
                         ),
@@ -2319,26 +2337,37 @@ class NativePlayerPageState extends State<NativePlayerPage>
                         child: Align(
                           alignment: Alignment.bottomCenter,
                           child: Padding(
-                            padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+                            padding: EdgeInsets.fromLTRB(inset, 0, inset, 4),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                PlayerReadings(
-                                  state: state,
-                                  tools: _tools,
-                                  position: state.position,
-                                  showEndTime:
-                                      widget.api.preferences['show_end_time'] !=
-                                      false,
-                                ),
+                                if (sleepText.isNotEmpty && dragging == null)
+                                  Text(
+                                    sleepText,
+                                    style: const TextStyle(
+                                      color: Color(0xffadddff),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 PlayerTimeline(
                                   playing: state.playing,
                                   live: false,
-                                  position: dragging == null
-                                      ? state.position
-                                      : Duration(
-                                          milliseconds: dragging!.toInt(),
-                                        ),
+                                  position: seekPosition,
+                                  preview:
+                                      dragging != null &&
+                                          data != null &&
+                                          state.duration > Duration.zero
+                                      ? PlayerSeekPreview(
+                                          api: widget.api,
+                                          data: data,
+                                          position: playerPreviewPosition(
+                                            seekPosition,
+                                            state.duration,
+                                          ),
+                                          history: _history,
+                                        )
+                                      : null,
                                   duration: state.duration,
                                   onPlay: () async {
                                     await togglePlayback();
@@ -2378,25 +2407,6 @@ class NativePlayerPageState extends State<NativePlayerPage>
                               ],
                             ),
                           ),
-                        ),
-                      ),
-                    if (ready &&
-                        !live &&
-                        dragging != null &&
-                        data != null &&
-                        state.duration > Duration.zero)
-                      Align(
-                        alignment: Alignment(
-                          (dragging! / state.duration.inMilliseconds * 2 - 1)
-                              .clamp(-.7, .7)
-                              .toDouble(),
-                          -.15,
-                        ),
-                        child: PlayerSeekPreview(
-                          api: widget.api,
-                          data: data,
-                          position: Duration(milliseconds: dragging!.round()),
-                          history: _history,
                         ),
                       ),
                     if (action != null &&

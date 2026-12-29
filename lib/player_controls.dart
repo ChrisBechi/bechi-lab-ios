@@ -270,60 +270,19 @@ class PlayerHeading extends StatelessWidget {
           ),
           icon: const Icon(Icons.cast_rounded),
         ),
-      const SizedBox(width: 12),
+      const SizedBox(width: 8),
       Expanded(
         child: Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          padding: EdgeInsets.only(top: quality.isEmpty ? 6 : 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(
-                child: Column(
-                  key: const Key('player-info'),
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (episode.isNotEmpty)
-                      Text(
-                        episode,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                        ),
-                      ),
-                    if (connection != null) ...[
-                      const SizedBox(height: 4),
-                      DefaultTextStyle.merge(
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.white70,
-                        ),
-                        child: connection!,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
               if (quality.isNotEmpty)
                 Container(
                   key: const Key('player-quality-badge'),
-                  margin: const EdgeInsets.only(left: 10),
                   padding: const EdgeInsets.symmetric(
-                    vertical: 3,
+                    vertical: 2,
                     horizontal: 7,
                   ),
                   decoration: BoxDecoration(
@@ -342,6 +301,43 @@ class PlayerHeading extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (quality.isNotEmpty) const SizedBox(height: 4),
+              Column(
+                key: const Key('player-info'),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (episode.isNotEmpty)
+                    Text(
+                      episode,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                    ),
+                  if (connection != null) ...[
+                    const SizedBox(height: 4),
+                    DefaultTextStyle.merge(
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white70,
+                      ),
+                      child: connection!,
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -412,6 +408,16 @@ class LivePlayerActions extends StatelessWidget {
   );
 }
 
+// Use the same point for decoder history and server previews. Never sample EOF.
+Duration playerPreviewPosition(Duration position, Duration duration) {
+  const interval = Duration(seconds: 10);
+  final last = duration.inMilliseconds - 1;
+  if (last <= 0) return Duration.zero;
+  final index =
+      position.inMilliseconds.clamp(0, last) ~/ interval.inMilliseconds;
+  return interval * index;
+}
+
 class PlayerTimeline extends StatelessWidget {
   const PlayerTimeline({
     super.key,
@@ -423,11 +429,13 @@ class PlayerTimeline extends StatelessWidget {
     required this.onSeekStart,
     required this.onDrag,
     required this.onSeekEnd,
+    this.preview,
   });
   final bool playing, live;
   final Duration position, duration;
   final VoidCallback onPlay;
   final ValueChanged<double> onSeekStart, onDrag, onSeekEnd;
+  final Widget? preview;
   @override
   Widget build(BuildContext context) {
     final total = duration.inMilliseconds.toDouble();
@@ -460,20 +468,53 @@ class PlayerTimeline extends StatelessWidget {
             semanticsLabel: 'Tempo decorrido ${playerTime(position)}',
           ),
           Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-              ),
-              child: Slider(
-                key: const Key('player-seek'),
-                activeColor: Colors.white,
-                inactiveColor: Colors.white38,
-                value: value,
-                max: total > 0 ? total : 1,
-                onChangeStart: total > 0 ? onSeekStart : null,
-                onChanged: total > 0 ? onDrag : null,
-                onChangeEnd: total > 0 ? onSeekEnd : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final fraction = total > 0 ? value / total : 0.0;
+                  final x = Directionality.of(context) == TextDirection.rtl
+                      ? 1 - fraction
+                      : fraction;
+                  return SizedBox(
+                    height: 44,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            padding: EdgeInsets.zero,
+                            trackShape: const RectangularSliderTrackShape(),
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 5,
+                            ),
+                          ),
+                          child: Slider(
+                            key: const Key('player-seek'),
+                            activeColor: Colors.white,
+                            inactiveColor: Colors.white38,
+                            value: value,
+                            max: total > 0 ? total : 1,
+                            onChangeStart: total > 0 ? onSeekStart : null,
+                            onChanged: total > 0 ? onDrag : null,
+                            onChangeEnd: total > 0 ? onSeekEnd : null,
+                          ),
+                        ),
+                        if (preview != null && total > 0)
+                          Positioned(
+                            left: constraints.maxWidth * x,
+                            bottom: 22 + 5 + 9,
+                            child: FractionalTranslation(
+                              translation: const Offset(-.5, 0),
+                              child: preview!,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),
